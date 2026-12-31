@@ -4,17 +4,11 @@ on:
 jobs:
   request-license:
     runs-on: ubuntu-latest
-    container:
-      image: unityci/editor:2017.4.40f1-base-0
     steps:
-      - name: Generate manual activation file (.alf)
-        run: |
-          xvfb-run --auto-servernum --server-args='-screen 0 640x480x24' \
-            /opt/Unity/Editor/Unity -batchmode -nographics -logFile /dev/stdout \
-            -quit || true
-          ls -la *.alf || find . -maxdepth 3 -name "*.alf" -exec cp {} . \;
+      - uses: game-ci/docker-activation-action@v2
+        with:
+          unityVersion: 2017.4.40f1
       - uses: actions/upload-artifact@v4
         with:
           name: unity-license
           path: '*.alf'
-          if-no-files-found: error
