@@ -940,7 +940,7 @@ jobs:
           buildName: AvatarCoco258
           allowDirtyBuild: true
           versioning: None
-          androidKeystoreName: ${{ github.workspace }}/avatarcoco.jks
+          androidKeystoreName: /github/workspace/avatarcoco.jks
           androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           androidKeyaliasName: ${{ secrets.ANDROID_KEY_ALIAS }}
           androidKeyaliasPass: ${{ secrets.ANDROID_KEY_PASS }}
