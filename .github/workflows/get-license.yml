@@ -5,7 +5,7 @@ jobs:
   request-license:
     runs-on: ubuntu-latest
     steps:
-      - uses: game-ci/docker-activation-action@v2
+      - uses: game-ci/request-activation-file@v2
         with:
           unityVersion: 2017.4.40f1
       - uses: actions/upload-artifact@v4
