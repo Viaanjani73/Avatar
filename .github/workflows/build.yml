@@ -807,14 +807,16 @@ jobs:
               public static int typeInput;
               public static bool isReset;
               public static bool isInput;
+              public static bool isHideInput = true;
 
               public static void openKeyBoard(string caption, int type, string text, IKbAction action, bool hideInput)
               {
                   act = action;
                   typeInput = type;
                   isInput = true;
+                  isHideInput = hideInput;
                   TouchScreenKeyboardType keyboardType = ((type == 0 || type == 2) ? TouchScreenKeyboardType.ASCIICapable : TouchScreenKeyboardType.NumberPad);
-                  TouchScreenKeyboard.hideInput = true;
+                  TouchScreenKeyboard.hideInput = hideInput;
                   tk = TouchScreenKeyboard.Open(text, keyboardType, false, false, type == 2, false, caption);
                   isReset = true;
               }
@@ -822,7 +824,7 @@ jobs:
               public static void update()
               {
                   if (tk == null) return;
-                  if (Canvas.currentMyScreen != MessageScr.me && !ChatTextField.isShow && Canvas.isPaintIconVir() && !tk.text.Equals(string.Empty))
+                  if (isHideInput && typeInput != NUMBERIC && Canvas.currentMyScreen != MessageScr.me && !ChatTextField.isShow && Canvas.isPaintIconVir() && !tk.text.Equals(string.Empty))
                   {
                       ChatTextField.gI().showTF(tk.text);
                   }
@@ -1154,6 +1156,7 @@ jobs:
               '\t\t\t\t\tisKeyBoard = false;\n'
               '\t\t\t\t\thKeyBoard = 0;\n'
               '\t\t\t\t\taTran = false;\n'
+              '\t\t\t\t\tipKeyboard.isReset = false;\n'
               '\t\t\t\t\tinitKeyBoard((int)ScaleGUI.HEIGHT, true);\n'
               '\t\t\t\t\tif (ChatTextField.instance != null)\n'
               '\t\t\t\t\t{\n'
@@ -1174,7 +1177,7 @@ jobs:
           assert n_res == 1, "Blok restore keyboard di Canvas.cs tidak cocok"
           print("OK: Canvas.cs keyboard restore & mapFocus[4] preserved")
           cv_kb_rep = (
-              'if (TField.currentTField != null && TField.currentTField.autoScaleScreen)\n\t\t\t\t{\n'
+              'if (ipKeyboard.isHideInput && TField.currentTField != null && TField.currentTField.autoScaleScreen)\n\t\t\t\t{\n'
               '\t\t\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;\n'
               '\t\t\t\t\tfloat __kbH = TouchScreenKeyboard.area.height / __sf;\n'
               '\t\t\t\t\tif (__kbH < 10f) __kbH = (Screen.orientation != ScreenOrientation.Portrait) ? (ScaleGUI.HEIGHT * 0.50f) : (ScaleGUI.HEIGHT * 0.36f);\n'
