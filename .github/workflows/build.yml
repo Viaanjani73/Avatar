@@ -31,6 +31,225 @@ jobs:
             cat "$PROJECT_PATH/ProjectSettings/ProjectVersion.txt"
           fi
 
+      - name: Patch Android Build Settings & Responsive Scale/Camera
+        env:
+          PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
+        run: |
+          python3 - << 'PY'
+          import os, pathlib, re
+
+          root = pathlib.Path(os.environ["PROJECT_PATH"])
+
+          # 1. Patch ProjectSettings.asset (versionCode, package ID, fullscreen)
+          ps = root / "ProjectSettings" / "ProjectSettings.asset"
+          raw = ps.read_text(encoding="utf-8", errors="replace")
+          nl = "\r\n" if "\r\n" in raw else "\n"
+          lines = raw.splitlines()
+          out = []
+          found_vc = False
+          patched_app_id = False
+          found_fs = False
+
+          for line in lines:
+              s = line.strip()
+              if s.startswith("AndroidBundleVersionCode:"):
+                  found_vc = True
+                  try:
+                      vc_val = int(s.split(":", 1)[1].strip())
+                  except ValueError:
+                      vc_val = 0
+                  out.append("  AndroidBundleVersionCode: 1" if vc_val < 1 else line)
+                  continue
+              if s.startswith("defaultIsFullScreen:"):
+                  found_fs = True
+                  out.append("  defaultIsFullScreen: 1")
+                  continue
+              if s.startswith("applicationIdentifier:") and s.split(":", 1)[1].strip() == "{}":
+                  patched_app_id = True
+                  out.append("  applicationIdentifier:")
+                  out.append("    Android: com.avatardk.game")
+                  continue
+              out.append(line)
+
+          if not found_vc:
+              fixed = []
+              inserted = False
+              for line in out:
+                  fixed.append(line)
+                  if not inserted and line.startswith("  bundleVersion:"):
+                      fixed.append("  AndroidBundleVersionCode: 1")
+                      inserted = True
+              if not inserted:
+                  fixed.append("  AndroidBundleVersionCode: 1")
+              out = fixed
+
+          if not found_fs:
+              out.append("  defaultIsFullScreen: 1")
+
+          if patched_app_id:
+              has_override = any(l.startswith("  overrideDefaultApplicationIdentifier:") for l in out)
+              fixed = []
+              inserted = False
+              for line in out:
+                  if has_override and line.startswith("  overrideDefaultApplicationIdentifier:"):
+                      fixed.append("  overrideDefaultApplicationIdentifier: 1")
+                  else:
+                      fixed.append(line)
+                      if not has_override and not inserted and line == "    Android: com.avatardk.game":
+                          fixed.append("  overrideDefaultApplicationIdentifier: 1")
+                          inserted = True
+              out = fixed
+
+          ps.write_text(nl.join(out) + nl, encoding="utf-8")
+          print("OK: ProjectSettings.asset dipatch")
+
+          # 2. Patch ScaleGUI.cs (skala responsif acuan tinggi 1080px, tanpa loncat 2x)
+          sg = root / "Assets" / "Scripts" / "Assembly-CSharp" / "ScaleGUI.cs"
+          assert sg.exists(), "ScaleGUI.cs tidak ditemukan"
+          sg_code = """using System.Collections.Generic;
+          using UnityEngine;
+
+          public class ScaleGUI
+          {
+              public static bool scaleScreen;
+
+              public static float WIDTH;
+
+              public static float HEIGHT;
+
+              private static List<Matrix4x4> stack = new List<Matrix4x4>();
+
+              public static int numScale = 1;
+
+              public static int scaleAndroid = 1;
+
+              public static bool isAndroid = false;
+
+              public static float scaleFactor = 1f;
+
+              public static int lastScreenW = 0;
+
+              public static int lastScreenH = 0;
+
+              public static void initScaleGUI()
+              {
+                  lastScreenW = Screen.width;
+                  lastScreenH = Screen.height;
+                  int sw = Screen.width;
+                  int sh = Screen.height;
+                  if (Screen.orientation != ScreenOrientation.Portrait && sh > sw && !TField.isOpenTextBox)
+                  {
+                      int tmp = sw;
+                      sw = sh;
+                      sh = tmp;
+                  }
+                  Debug.Log("Init Scale GUI: Screen.w=" + Screen.width + " Screen.h=" + Screen.height + " eff.w=" + sw + " eff.h=" + sh);
+
+                  // Ubah 1080f jika ingin tampilan lebih luas/kecil (mis. 1200f/1440f) atau lebih besar (mis. 900f)
+                  const float targetHeight = 1080f;
+                  scaleFactor = (sh > targetHeight) ? ((float)sh / targetHeight) : 1f;
+                  WIDTH = (float)sw / scaleFactor;
+                  HEIGHT = (float)sh / scaleFactor;
+                  scaleScreen = scaleFactor > 1.001f;
+                  scaleAndroid = 1;
+                  numScale = (HEIGHT > 480f) ? 2 : 1;
+              }
+
+              public static void BeginGUI()
+              {
+                  if (scaleScreen)
+                  {
+                      stack.Add(GUI.matrix);
+                      Matrix4x4 matrix4x = default(Matrix4x4);
+                      Vector3 zero = Vector3.zero;
+                      matrix4x.SetTRS(zero, Quaternion.identity, Vector3.one * scaleFactor);
+                      GUI.matrix *= matrix4x;
+                  }
+              }
+
+              public static void EndGUI()
+              {
+                  if (scaleScreen)
+                  {
+                      GUI.matrix = stack[stack.Count - 1];
+                      stack.RemoveAt(stack.Count - 1);
+                  }
+              }
+
+              public static float scaleX(float x)
+              {
+                  if (!scaleScreen)
+                  {
+                      return x;
+                  }
+                  return x * WIDTH / (float)Screen.width;
+              }
+
+              public static float scaleY(float y)
+              {
+                  if (!scaleScreen)
+                  {
+                      return y;
+                  }
+                  return y * HEIGHT / (float)Screen.height;
+              }
+          }
+          """
+          import textwrap
+          sg.write_text(textwrap.dedent(sg_code), encoding="utf-8")
+          print("OK: ScaleGUI.cs dipatch")
+
+          # 3. Patch Canvas.cs (ganti lock 2x dengan scaleFactor & fix restore matrix)
+          cv = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Canvas.cs"
+          cv_raw = cv.read_text(encoding="utf-8", errors="replace")
+
+          cv_raw, n1 = re.subn(
+              r'if\s*\(\s*ScaleGUI\.scaleAndroid\s*==\s*2\s*\)\s*\{\s*GUIUtility\.ScaleAroundPivot\(\s*new\s+Vector2\(\s*2f\s*,\s*2f\s*\)\s*,\s*Vector2\.zero\s*\)\s*;\s*\}',
+              'UnityEngine.Matrix4x4 __prevGuiMatrix = UnityEngine.GUI.matrix;\n'
+              '\t\tif (ScaleGUI.scaleScreen && ScaleGUI.scaleFactor > 1.001f)\n'
+              '\t\t{\n'
+              '\t\t\tGUIUtility.ScaleAroundPivot(new Vector2(ScaleGUI.scaleFactor, ScaleGUI.scaleFactor), Vector2.zero);\n'
+              '\t\t}',
+              cv_raw,
+              count=1,
+          )
+          assert n1 == 1, f"Blok ScaleAroundPivot(2f, 2f) di Canvas.cs tidak cocok (n1={n1})"
+
+          cv_raw, n2 = re.subn(
+              r'if\s*\(\s*ScaleGUI\.scaleAndroid\s*==\s*2\s*\)\s*\{\s*GUIUtility\.ScaleAroundPivot\(\s*new\s+Vector2\(\s*0f\s*,\s*0f\s*\)\s*,\s*Vector2\.zero\s*\)\s*;\s*\}',
+              'UnityEngine.GUI.matrix = __prevGuiMatrix;',
+              cv_raw,
+              count=1,
+          )
+          assert n2 == 1, f"Blok ScaleAroundPivot(0f, 0f) di Canvas.cs tidak cocok (n2={n2})"
+
+          cv.write_text(cv_raw, encoding="utf-8")
+          print("OK: Canvas.cs dipatch")
+
+          # 4. Patch Main.cs (sinkronisasi ulang ukuran setelah rotasi layar Android selesai)
+          mn = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Main.cs"
+          mn_raw = mn.read_text(encoding="utf-8", errors="replace")
+
+          mn_raw, n3 = re.subn(
+              r'(private\s+void\s+OnGUI\s*\(\s*\)\s*\r?\n\s*\{)',
+              r'\1\n\t\tif (started && canvas != null && !TField.isOpenTextBox && !TouchScreenKeyboard.visible && !ChatTextField.isShow && Screen.width > 0 && Screen.height > 0 && (Screen.width != ScaleGUI.lastScreenW || Screen.height != ScaleGUI.lastScreenH))\n\t\t{\n\t\t\tScaleGUI.initScaleGUI();\n\t\t\tcanvas.sizeChanged((int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT);\n\t\t}',
+              mn_raw,
+              count=1,
+          )
+          assert n3 == 1, f"Fungsi OnGUI() di Main.cs tidak cocok (n3={n3})"
+
+          mn.write_text(mn_raw, encoding="utf-8")
+          print("OK: Main.cs dipatch")
+          PY
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.find_project.outputs.project_path }}/Library
+          key: unity-library-2022.3.50f1-${{ hashFiles('AvatarDKunitydecode.zip') }}
+          restore-keys: |
+            unity-library-2022.3.50f1-
+
       - name: Build Unity APK
         uses: game-ci/unity-builder@v4
         env:
