@@ -630,7 +630,7 @@ jobs:
               '\t\t\tnew string[1][]\n'
               '\t\t};\n'
               '\t\tarray[0][0] = new string[2] { "Pilih server", "Avatar coco" };\n'
-              '\t\tarray[1][0] = new string[2] { "Pilih server", "Avatar coco" };\n'
+              '\t\tarray[1][0] = new string[2] { "Select server", "Avatar coco" };\n'
               '\t\treturn array;\n'
               '\t}'
           )
@@ -836,7 +836,7 @@ jobs:
                       tk.active = false;
                       tk = null;
                       isInput = false;
-                      Canvas.isKeyBoard = false;
+                      if (ChatTextField.instance != null) ChatTextField.gI().init((int)ScaleGUI.HEIGHT);
                       if (ChatTextField.isShow) ChatTextField.isShow = false;
                       if (__act != null && __send.Length > 0)
                       {
@@ -847,9 +847,10 @@ jobs:
                   if (tk.status == TouchScreenKeyboard.Status.Canceled || (tk.status == TouchScreenKeyboard.Status.LostFocus && !TouchScreenKeyboard.visible))
                   {
                       act = null;
+                      tk.active = false;
                       tk = null;
                       isInput = false;
-                      Canvas.isKeyBoard = false;
+                      if (ChatTextField.instance != null) ChatTextField.gI().init((int)ScaleGUI.HEIGHT);
                       if (ChatTextField.isShow) ChatTextField.isShow = false;
                       return;
                   }
@@ -881,7 +882,7 @@ jobs:
           )
           assert nc1 == 1, "chatButtonLight di ChatTextField.cs tidak cocok"
           ctf_inject = (
-              '\n\t\tif (TouchScreenKeyboard.visible)'
+              '\n\t\tif (TouchScreenKeyboard.visible && ipKeyboard.tk != null)'
               '\n\t\t{'
               '\n\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;'
               '\n\t\t\tfloat __kbH = TouchScreenKeyboard.area.height / __sf;'
@@ -1114,7 +1115,7 @@ jobs:
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
           cv_raw, n_ip = re.subn(
               r'(text\s*=\s*GameMidlet\.IP\[OptionScr\.gI\(\)\.mapFocus\[4\]\]\[ServerListScr\.indexSV\]\[ServerListScr\.index\];)',
-              lambda m: 'OptionScr.gI().mapFocus[4] = 0;\n\t\t\tServerListScr.indexSV = 0;\n\t\t\tServerListScr.index = 0;\n\t\t\t' + m.group(1),
+              lambda m: 'ServerListScr.indexSV = 0;\n\t\t\tServerListScr.index = 0;\n\t\t\t' + m.group(1),
               cv_raw,
               count=1,
           )
@@ -1133,6 +1134,45 @@ jobs:
               count=1,
           )
           assert n_ik == 1, "initKeyBoard di Canvas.cs tidak cocok"
+          cv_raw, n_ikw = re.subn(
+              r'(public\s+void\s+initKeyBoard\s*\(\s*int\s+ih,\s*bool\s+isRe\s*\)[\s\S]*?)setSize\(w,\s*ih\);',
+              lambda m: m.group(1) + 'setSize(isRe ? (int)ScaleGUI.WIDTH : w, ih);',
+              cv_raw,
+              count=1,
+          )
+          assert n_ikw == 1, "setSize(w, ih) di initKeyBoard Canvas.cs tidak cocok"
+          cv_raw, n_vis = re.subn(
+              r'(if\s*\(\s*ipKeyboard\.isReset\s*\)\s*\{\s*)if\s*\(\s*TouchScreenKeyboard\.visible\s*\)',
+              lambda m: m.group(1) + 'if (TouchScreenKeyboard.visible && ipKeyboard.tk != null)',
+              cv_raw,
+              count=1,
+          )
+          assert n_vis == 1, "Blok TouchScreenKeyboard.visible di Canvas.cs tidak cocok"
+          new_kb_restore = (
+              'else if (isKeyBoard || rw != (int)ScaleGUI.WIDTH || rh != (int)ScaleGUI.HEIGHT || hCan != (int)ScaleGUI.HEIGHT)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisKeyBoard = false;\n'
+              '\t\t\t\t\thKeyBoard = 0;\n'
+              '\t\t\t\t\taTran = false;\n'
+              '\t\t\t\t\tinitKeyBoard((int)ScaleGUI.HEIGHT, true);\n'
+              '\t\t\t\t\tif (ChatTextField.instance != null)\n'
+              '\t\t\t\t\t{\n'
+              '\t\t\t\t\t\tChatTextField.gI().init((int)ScaleGUI.HEIGHT);\n'
+              '\t\t\t\t\t}\n'
+              '\t\t\t\t\tif (ChatTextField.isShow)\n'
+              '\t\t\t\t\t{\n'
+              '\t\t\t\t\t\tChatTextField.isShow = false;\n'
+              '\t\t\t\t\t}\n'
+              '\t\t\t\t}'
+          )
+          cv_raw, n_res = re.subn(
+              r'else\s+if\s*\(\s*\(float\)rw\s*!=\s*ScaleGUI\.WIDTH\s*\|\|\s*\(float\)rh\s*!=\s*ScaleGUI\.HEIGHT\s*\|\|\s*\(float\)hCan\s*!=\s*ScaleGUI\.HEIGHT\s*\)\s*\{[\s\S]*?if\s*\(\s*ChatTextField\.isShow\s*\)\s*\{\s*ChatTextField\.isShow\s*=\s*false;\s*\}\s*\}',
+              lambda m: new_kb_restore,
+              cv_raw,
+              count=1,
+          )
+          assert n_res == 1, "Blok restore keyboard di Canvas.cs tidak cocok"
+          print("OK: Canvas.cs keyboard restore & mapFocus[4] preserved")
           cv_kb_rep = (
               'if (TField.currentTField != null && TField.currentTField.autoScaleScreen)\n\t\t\t\t{\n'
               '\t\t\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;\n'
@@ -1196,12 +1236,166 @@ jobs:
           assert nh2 == 1, "paintPopupBack di HDPaint.cs tidak cocok"
           hd.write_text(hd_raw, encoding="utf-8")
 
+          # 18b. OptionScr.cs: tampilkan baris Bahasa (mapFocus[4]) Indonesia <-> English
+          op = scripts / "OptionScr.cs"
+          op_raw = op.read_text(encoding="utf-8", errors="replace")
+          new_op_size = (
+              'w = 240 * AvMain.hd;\n'
+              '\t\t\th = 220 * AvMain.hd;\n'
+              '\t\t\tx = (Canvas.w - w) / 2;\n'
+              '\t\t\ty = (Canvas.hCan - h) / 2;\n'
+              '\t\t\thCell = h / 5;\n'
+              '\t\t\tfor (int i = 0; i < 5; i++)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tisPaint[i] = true;\n'
+              '\t\t\t}\n'
+              '\t\t\tmapFocus = new int[max];'
+          )
+          op_raw, nop1 = re.subn(
+              r'w = 200 \* AvMain\.hd;[\s\S]*?mapFocus = new int\[max\];',
+              lambda m: new_op_size,
+              op_raw,
+              count=1,
+          )
+          assert nop1 == 1, "OptionScr.cs initSize() tidak cocok"
+          op_raw, nop2 = re.subn(
+              r'(public\s+override\s+void\s+updateKey\s*\(\s*\)[\s\S]*?)for\s*\(\s*int\s+i\s*=\s*0;\s*i\s*<\s*3;\s*i\+\+\s*\)',
+              lambda m: m.group(1) + 'for (int i = 0; i < 4; i++)',
+              op_raw,
+              count=1,
+          )
+          assert nop2 == 1, "OptionScr.cs updateKey() loop tidak cocok"
+          new_set_mf = (
+              'private void setMapFocus(int dir, int i)\n'
+              '\t{\n'
+              '\t\tif (i == 2)\n'
+              '\t\t{\n'
+              '\t\t\tvolume += dir * 10;\n'
+              '\t\t\tif (volume < 0) volume = 0;\n'
+              '\t\t\tif (volume > 100) volume = 100;\n'
+              '\t\t\tSoundManager.setVolume(volume / 100);\n'
+              '\t\t}\n'
+              '\t\telse\n'
+              '\t\t{\n'
+              '\t\t\tint m = (i == 3) ? 4 : i;\n'
+              '\t\t\tif (mapFocus[m] == 0)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tmapFocus[m] = 1;\n'
+              '\t\t\t}\n'
+              '\t\t\telse\n'
+              '\t\t\t{\n'
+              '\t\t\t\tmapFocus[m] = 0;\n'
+              '\t\t\t}\n'
+              '\t\t\tif (m == 4)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tCanvas.paint.setLanguage();\n'
+              '\t\t\t\tcenter = new Command(T.complete, 0, this);\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t}\n\n\t'
+          )
+          op_raw, nop3 = re.subn(
+              r'private\s+void\s+setMapFocus\s*\(\s*int\s+dir,\s*int\s+i\s*\)[\s\S]*?(?=public\s+override\s+void\s+update\s*\(\s*\))',
+              lambda m: new_set_mf,
+              op_raw,
+              count=1,
+          )
+          assert nop3 == 1, "OptionScr.cs setMapFocus() tidak cocok"
+          new_op_paint = (
+              'int num = hCell;\n'
+              '\t\tfor (int i = 0; i < 4; i++)\n'
+              '\t\t{\n'
+              '\t\t\tint m = (i == 3) ? 4 : i;\n'
+              '\t\t\tif (isPaint[m])\n'
+              '\t\t\t{\n'
+              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexLeft == i) ? 1 : 0][2], 90 * AvMain.hd, num, 3);\n'
+              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexRight == i) ? 1 : 0][3], w - 30 * AvMain.hd, num, 3);\n'
+              '\t\t\t\tCanvas.normalFont.drawString(g, T.name[m][2], 10 * AvMain.hd, num - Canvas.normalFont.getHeight() / 2, 0);\n'
+              '\t\t\t\tstring valTxt = (i == 2) ? (volume + string.Empty) : T.name[m][mapFocus[m]];\n'
+              '\t\t\t\tCanvas.normalFont.drawString(g, valTxt, 90 * AvMain.hd + (w - 30 * AvMain.hd - 90 * AvMain.hd) / 2, num - Canvas.normalFont.getHeight() / 2, 2);\n'
+              '\t\t\t\tnum += hCell;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tpoint++;'
+          )
+          op_raw, nop4 = re.subn(
+              r'int num = hCell;\s*for \(int i = 0; i < 3; i\+\+\)[\s\S]*?point\+\+;',
+              lambda m: new_op_paint,
+              op_raw,
+              count=1,
+          )
+          assert nop4 == 1, "OptionScr.cs paintMain() tidak cocok"
+          op.write_text(op_raw, encoding="utf-8")
+          print("OK: OptionScr.cs baris Bahasa aktif (Indonesia <-> English)")
+
+          # 18c. Perbaiki label bahasa di T.cs & cek konstruktor public T()
+          t_check_path = scripts / "T.cs"
+          t_chk = t_check_path.read_text(encoding="utf-8", errors="replace")
+          t_chk, nt4 = re.subn(
+              r'new\s+string\[3\]\s*\{\s*"Tiếng việt"\s*,\s*"Tiếng Anh"\s*,\s*"Ngôn ngữ"\s*\}',
+              lambda m: 'new string[3] { "Indonesia", "English", "Bahasa" }',
+              t_chk,
+              count=1,
+          )
+          if nt4 == 1:
+              t_check_path.write_text(t_chk, encoding="utf-8")
+              print("OK: T.name[4] -> Indonesia / English / Bahasa")
+          m_tctor = re.search(r'public\s+T\s*\(\s*\)\s*\{([\s\S]*?)\n\t\}', t_chk)
+          print("INFO: public T() ada =", bool(m_tctor), "| panjang =", (len(m_tctor.group(1)) if m_tctor else 0))
+
+          # 18d. Perbaiki TE.cs (English mode) dari sisa 12 string Vietnam
+          te_path = scripts / "TE.cs"
+          if te_path.exists():
+              te_raw = te_path.read_text(encoding="utf-8", errors="replace")
+              te_map = {
+                  '"Bầu cua"': '"Bau Cua"',
+                  '"Tiến Lên"': '"Tien Len"',
+                  '"Phỏm"': '"Phom"',
+                  '"Chuyển tiền"': '"Transfer"',
+                  '"Tiếng việt"': '"Indonesia"',
+                  '"Ngôn ngữ"': '"Language"',
+                  '"Xóa bạn"': '"Remove friend"',
+                  '"Bạn muốn xóa người này ?"': '"Remove this friend?"',
+                  '"Xem tiếp.."': '"More.."',
+                  '"Đặt cược"': '"Bet"',
+                  '"Bạn có chắc muốn chuyển tiền không ?"': '"Are you sure you want to transfer money?"',
+                  '"Bạn có muốn kết bạn với người này không ?"': '"Do you want to add this friend?"',
+                  '"xèng"': '"chips"',
+              }
+              te_cnt = 0
+              for k_vi, v_en in te_map.items():
+                  c = te_raw.count(k_vi)
+                  if c > 0:
+                      te_raw = te_raw.replace(k_vi, v_en)
+                      te_cnt += c
+              te_path.write_text(te_raw, encoding="utf-8")
+              print(f"OK: TE.cs (English) diterjemahkan: {te_cnt} literal")
+
+          # 18e. Perbaiki HDPaint.cs & MediumPaint.cs initString(1) + return "Vào"
+          for mp_name in ("HDPaint.cs", "MediumPaint.cs"):
+              mp_p = scripts / mp_name
+              if not mp_p.exists():
+                  continue
+              mp_raw = mp_p.read_text(encoding="utf-8", errors="replace")
+              marker = 'farmFriend = "Farm Friend";'
+              if marker in mp_raw:
+                  head, tail = mp_raw.split(marker, 1)
+                  tail = tail.replace('salon = "Thẩm mỹ viện";', 'salon = "Salon";', 1)
+                  tail = tail.replace('race = "Đua thú";', 'race = "Pet Race";', 1)
+                  mp_raw = head + marker + tail
+              mp_raw = mp_raw.replace(
+                  'return "Vào";',
+                  'return (OptionScr.gI().mapFocus[4] == 1) ? "Enter" : "Masuk";',
+              )
+              mp_p.write_text(mp_raw, encoding="utf-8")
+              print(f"OK: {mp_name} initString(1) & Vào bilingual")
+
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
           assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
           tr_map = json.loads(tr_path.read_text(encoding="utf-8"))
           tr_strip = {k.strip(): v.strip() for k, v in tr_map.items()}
-          skip_files = {"FontB.cs", "TField.cs"}
+          skip_files = {"FontB.cs", "TField.cs", "TE.cs"}
           token_re = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"', re.S)
           vi_re = re.compile(
               r'[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợ'
