@@ -1933,7 +1933,7 @@ jobs:
           fs_p.write_text(fs_r, encoding="utf-8")
           print("OK: FishingScr + HDPaint + MediumPaint (D-pad bawah sektor sudut + panah arahan besar di atas)")
 
-          # 18i. VirtualAnalog.cs: collision peta asli, wall-slide, throttle doMove, auto-hide memancing
+          # 18i. VirtualAnalog.cs: analog modern glassmorphism, kecepatan selaras jalan, bebas MENU, auto-hide memancing
           va_lines = [
               "using System;",
               "using UnityEngine;",
@@ -1943,45 +1943,139 @@ jobs:
               "    public static bool isDragging;",
               "    private static float knobX;",
               "    private static float knobY;",
+              "    private static float aimAngle;",
+              "    private static bool hasAim;",
               "    private static float moveAccumX;",
               "    private static float moveAccumY;",
               "    private static int lastSendTick;",
               "    private static int lastSentX = -9999;",
               "    private static int lastSentY = -9999;",
               "    private static Image imgBase;",
-              "    private static Image imgKnob;",
+              "    private static Image imgRing;",
+              "    private static Image imgKnobIdle;",
+              "    private static Image imgKnobActive;",
               "",
-              "    private static Image makeCircle(int sz, Color32 fill, Color32 ring, float ringWidth)",
+              "    private static Image makeBaseTex(int sz)",
               "    {",
               "        Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);",
               "        float c = (sz - 1) * 0.5f;",
-              "        float maxR = sz * 0.5f - 1f;",
+              "        float rOuter = sz * 0.47f;",
+              "        float rRim = sz * 0.43f;",
+              "        float rInner = sz * 0.35f;",
               "        for (int y = 0; y < sz; y++)",
               "        {",
               "            for (int x = 0; x < sz; x++)",
               "            {",
               "                float dx = x - c;",
-              "                float dy = y - c;",
+              "                float dy = (y - c) * -1f;",
               "                float d = Mathf.Sqrt(dx * dx + dy * dy);",
-              "                if (d > maxR) tex.SetPixel(x, y, new Color32(0, 0, 0, 0));",
-              "                else if (d >= maxR - ringWidth) tex.SetPixel(x, y, ring);",
-              "                else tex.SetPixel(x, y, fill);",
+              "                if (d > rOuter) { tex.SetPixel(x, y, new Color32(0, 0, 0, 0)); continue; }",
+              "                float edge = Mathf.Clamp01((rOuter - d) / 3.0f);",
+              "                byte a = 0;",
+              "                byte r = 18, g = 28, b = 46;",
+              "                if (d > rRim)",
+              "                {",
+              "                    r = 120; g = 225; b = 255;",
+              "                    a = (byte)(155 * edge);",
+              "                }",
+              "                else if (d >= rInner - 2.0f && d <= rInner + 2.0f)",
+              "                {",
+              "                    float band = 1.0f - Mathf.Abs(d - rInner) / 2.0f;",
+              "                    r = 190; g = 242; b = 255;",
+              "                    a = (byte)(95 * Mathf.Clamp01(band) * edge);",
+              "                }",
+              "                else",
+              "                {",
+              "                    float grad = Mathf.Clamp01(1.0f - (d / rRim) * 0.45f);",
+              "                    r = (byte)(14 + grad * 16);",
+              "                    g = (byte)(24 + grad * 24);",
+              "                    b = (byte)(42 + grad * 34);",
+              "                    a = (byte)(118 * edge);",
+              "                }",
+              "                float ang = Mathf.Atan2(dy, dx);",
+              "                float modA = Mathf.Abs(Mathf.Repeat(ang + Mathf.PI * 0.25f, Mathf.PI * 0.5f) - Mathf.PI * 0.25f);",
+              "                if (modA < 0.09f && d > rInner + 4.0f && d < rRim - 3.0f)",
+              "                {",
+              "                    r = 220; g = 248; b = 255;",
+              "                    a = (byte)Mathf.Max((int)a, (int)(135 * edge));",
+              "                }",
+              "                tex.SetPixel(x, y, new Color32(r, g, b, a));",
               "            }",
               "        }",
               "        tex.Apply();",
-              "        Image img = new Image();",
-              "        img.texture = tex;",
-              "        img.w = sz;",
-              "        img.h = sz;",
-              "        return img;",
+              "        Image img = new Image(); img.texture = tex; img.w = sz; img.h = sz; return img;",
+              "    }",
+              "",
+              "    private static Image makeRingTex(int sz)",
+              "    {",
+              "        Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);",
+              "        float c = (sz - 1) * 0.5f;",
+              "        float rMid = sz * 0.44f;",
+              "        for (int y = 0; y < sz; y++)",
+              "        {",
+              "            for (int x = 0; x < sz; x++)",
+              "            {",
+              "                float dx = x - c;",
+              "                float dy = (y - c) * -1f;",
+              "                float d = Mathf.Sqrt(dx * dx + dy * dy);",
+              "                float distBand = Mathf.Abs(d - rMid);",
+              "                if (distBand > 6.5f) { tex.SetPixel(x, y, new Color32(0, 0, 0, 0)); continue; }",
+              "                float fall = Mathf.Clamp01(1.0f - distBand / 6.5f);",
+              "                float ang = Mathf.Atan2(dy, dx);",
+              "                float cone = Mathf.Clamp01(Mathf.Cos(ang - aimAngle));",
+              "                byte a = (byte)(fall * fall * (45f + 185f * Mathf.Pow(cone, 3f)));",
+              "                tex.SetPixel(x, y, new Color32(72, 232, 255, a));",
+              "            }",
+              "        }",
+              "        tex.Apply();",
+              "        Image img = new Image(); img.texture = tex; img.w = sz; img.h = sz; return img;",
+              "    }",
+              "",
+              "    private static Image makeKnobTex(int sz, bool active)",
+              "    {",
+              "        Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);",
+              "        float c = (sz - 1) * 0.5f;",
+              "        float maxR = sz * 0.46f;",
+              "        Vector2 lightDir = new Vector2(-0.45f, 0.55f).normalized;",
+              "        for (int y = 0; y < sz; y++)",
+              "        {",
+              "            for (int x = 0; x < sz; x++)",
+              "            {",
+              "                float dx = x - c;",
+              "                float dy = (y - c) * -1f;",
+              "                float d = Mathf.Sqrt(dx * dx + dy * dy);",
+              "                if (d > maxR) { tex.SetPixel(x, y, new Color32(0, 0, 0, 0)); continue; }",
+              "                float edge = Mathf.Clamp01((maxR - d) / 2.2f);",
+              "                float nx = dx / maxR;",
+              "                float ny = dy / maxR;",
+              "                float ndotl = Mathf.Clamp01(nx * lightDir.x + ny * lightDir.y);",
+              "                float rim = Mathf.Clamp01((d - (maxR - 4.0f)) / 4.0f);",
+              "                float spec = Mathf.Pow(Mathf.Clamp01(1.0f - Mathf.Sqrt((nx + 0.35f) * (nx + 0.35f) + (ny - 0.38f) * (ny - 0.38f)) * 1.65f), 2.5f);",
+              "                float baseR = active ? 76f : 165f;",
+              "                float baseG = active ? 218f : 195f;",
+              "                float baseB = active ? 255f : 225f;",
+              "                byte r = (byte)Mathf.Clamp(baseR * (0.65f + 0.45f * ndotl) + spec * 90f + rim * 55f, 0, 255);",
+              "                byte g = (byte)Mathf.Clamp(baseG * (0.65f + 0.45f * ndotl) + spec * 85f + rim * 45f, 0, 255);",
+              "                byte b = (byte)Mathf.Clamp(baseB * (0.65f + 0.45f * ndotl) + spec * 70f + rim * 35f, 0, 255);",
+              "                byte a = (byte)((active ? 235f : 175f) * edge);",
+              "                tex.SetPixel(x, y, new Color32(r, g, b, a));",
+              "            }",
+              "        }",
+              "        tex.Apply();",
+              "        Image img = new Image(); img.texture = tex; img.w = sz; img.h = sz; return img;",
               "    }",
               "",
               "    private static void ensureSprites()",
               "    {",
-              "        if (imgBase == null)",
-              "            imgBase = makeCircle(128, new Color32(0, 0, 0, 75), new Color32(255, 255, 255, 130), 5f);",
-              "        if (imgKnob == null)",
-              "            imgKnob = makeCircle(64, new Color32(255, 255, 255, 195), new Color32(220, 235, 255, 230), 3f);",
+              "        if (imgBase == null) imgBase = makeBaseTex(192);",
+              "        if (imgKnobIdle == null) imgKnobIdle = makeKnobTex(96, false);",
+              "        if (imgKnobActive == null) imgKnobActive = makeKnobTex(96, true);",
+              "    }",
+              "",
+              "    private static void rebuildRing()",
+              "    {",
+              "        if (imgRing != null && imgRing.texture != null) UnityEngine.Object.Destroy(imgRing.texture);",
+              "        imgRing = makeRingTex(192);",
               "    }",
               "",
               "    public static bool isEnabled()",
@@ -1996,6 +2090,7 @@ jobs:
               "        if (!isEnabled()) return false;",
               "        if (FishingScr.me != null && Canvas.currentMyScreen == FishingScr.me) return false;",
               "        if (!Canvas.isPaintIconVir()) return false;",
+              "        if (Canvas.menuMain != null || Canvas.currentDialog != null) return false;",
               "        if (ChatTextField.isShow || ipKeyboard.tk != null || TouchScreenKeyboard.visible) return false;",
               "        if (Canvas.currentMyScreen != MapScr.instance && Canvas.currentMyScreen != HouseScr.me && Canvas.currentMyScreen != FarmScr.instance)",
               "            return false;",
@@ -2005,14 +2100,16 @@ jobs:
               "",
               "    private static void getBase(out float bx, out float by, out float r)",
               "    {",
-              "        r = 36f * AvMain.hd;",
-              "        bx = 52f * AvMain.hd;",
+              "        r = 35f * AvMain.hd;",
+              "        float menuRight = 108f * AvMain.hd;",
+              "        bx = Mathf.Max(menuRight + r + 8f * AvMain.hd, 152f * AvMain.hd);",
               "        by = Canvas.hCan - 50f * AvMain.hd;",
               "    }",
               "",
               "    private static void resetDrag()",
               "    {",
               "        isDragging = false;",
+              "        hasAim = false;",
               "        knobX = 0f;",
               "        knobY = 0f;",
               "        moveAccumX = 0f;",
@@ -2039,7 +2136,7 @@ jobs:
               "        if (MapScr.instance == null || Canvas.currentDialog != null) return;",
               "        if (av.x == lastSentX && av.y == lastSentY) return;",
               "        int now = Environment.TickCount;",
-              "        if (force || now - lastSendTick >= 200)",
+              "        if (force || now - lastSendTick >= 220)",
               "        {",
               "            MapScr.gI().doMove(av.x, av.y, av.direct);",
               "            lastSendTick = now;",
@@ -2064,7 +2161,7 @@ jobs:
               "            float dx = px - bx;",
               "            float dy = py - by;",
               "            float dist = Mathf.Sqrt(dx * dx + dy * dy);",
-              "            if (!isDragging && dist <= r * 1.28f)",
+              "            if (!isDragging && dist <= r * 1.25f)",
               "            {",
               "                isDragging = true;",
               "                LoadMap.nPath = 0;",
@@ -2073,7 +2170,7 @@ jobs:
               "            {",
               "                Canvas.isPointerClick = false;",
               "                LoadMap.nPath = 0;",
-              "                float maxD = r * 0.65f;",
+              "                float maxD = r * 0.64f;",
               "                if (dist > maxD && dist > 0.001f)",
               "                {",
               "                    dx = dx / dist * maxD;",
@@ -2083,12 +2180,21 @@ jobs:
               "                knobY = dy;",
               "                float normX = dx / maxD;",
               "                float normY = dy / maxD;",
-              "                if (Mathf.Abs(normX) > 0.22f || Mathf.Abs(normY) > 0.22f)",
+              "                float mag = Mathf.Sqrt(normX * normX + normY * normY);",
+              "                if (mag > 0.24f)",
               "                {",
+              "                    float newAngle = Mathf.Atan2(-dy, dx);",
+              "                    if (!hasAim || Mathf.Abs(newAngle - aimAngle) > 0.14f)",
+              "                    {",
+              "                        aimAngle = newAngle;",
+              "                        hasAim = true;",
+              "                        rebuildRing();",
+              "                    }",
               "                    Avatar av = GameMidlet.avatar;",
-              "                    float spd = (av.v > 0) ? (float)av.v : 4f;",
-              "                    moveAccumX += normX * spd;",
-              "                    moveAccumY += normY * spd;",
+              "                    float baseSpd = (av.v > 0) ? (float)av.v : 4f;",
+              "                    float stepSpd = baseSpd * Mathf.Clamp01(mag) * 0.55f;",
+              "                    moveAccumX += (normX / mag) * stepSpd;",
+              "                    moveAccumY += (normY / mag) * stepSpd;",
               "                    int sx = (int)moveAccumX;",
               "                    int sy = (int)moveAccumY;",
               "                    if (sx != 0 || sy != 0)",
@@ -2100,16 +2206,17 @@ jobs:
               "                            resetDrag();",
               "                            return;",
               "                        }",
-              "                        int mx = 0;",
-              "                        int my = 0;",
+              "                        int mx = 0, my = 0;",
               "                        if (canWalk(av, sx, sy)) { mx = sx; my = sy; }",
               "                        else if (sx != 0 && canWalk(av, sx, 0)) { mx = sx; }",
               "                        else if (sy != 0 && canWalk(av, 0, sy)) { my = sy; }",
-              "                        if (Mathf.Abs(normX) >= 0.15f)",
+              "                        if (Mathf.Abs(normX) >= 0.18f)",
               "                        {",
               "                            av.direct = (sbyte)((normX >= 0f) ? Base.RIGHT : Base.LEFT);",
               "                            av.dirFirst = av.direct;",
               "                        }",
+              "                        av.vx = 0;",
+              "                        av.vy = 0;",
               "                        if (mx != 0 || my != 0)",
               "                        {",
               "                            av.x += mx;",
@@ -2126,6 +2233,11 @@ jobs:
               "                        }",
               "                    }",
               "                }",
+              "                else",
+              "                {",
+              "                    hasAim = false;",
+              "                    if (GameMidlet.avatar != null && GameMidlet.avatar.action == 1) GameMidlet.avatar.action = 0;",
+              "                }",
               "            }",
               "        }",
               "        else",
@@ -2136,6 +2248,7 @@ jobs:
               "                Avatar av = GameMidlet.avatar;",
               "                if (av != null)",
               "                {",
+              "                    av.vx = 0; av.vy = 0;",
               "                    if (av.action == 1) av.action = 0;",
               "                    sendMove(av, true);",
               "                }",
@@ -2151,15 +2264,186 @@ jobs:
               "        Canvas.resetTrans(g);",
               "        float bx, by, r;",
               "        getBase(out bx, out by, out r);",
-              "        int bsz = (int)(r * 2f);",
-              "        int ksz = (int)(r * 0.90f);",
-              "        g.drawImageScale(imgBase, (int)(bx - r), (int)(by - r), bsz, bsz, 0);",
-              "        g.drawImageScale(imgKnob, (int)(bx + knobX - ksz * 0.5f), (int)(by + knobY - ksz * 0.5f), ksz, ksz, 0);",
+              "        int bsz = (int)(r * 2.15f);",
+              "        int ksz = (int)(r * 0.96f);",
+              "        int bx0 = (int)(bx - bsz * 0.5f);",
+              "        int by0 = (int)(by - bsz * 0.5f);",
+              "        g.drawImageScale(imgBase, bx0, by0, bsz, bsz, 0);",
+              "        if (isDragging && hasAim && imgRing != null)",
+              "            g.drawImageScale(imgRing, bx0, by0, bsz, bsz, 0);",
+              "        Image knob = isDragging ? imgKnobActive : imgKnobIdle;",
+              "        g.drawImageScale(knob, (int)(bx + knobX - ksz * 0.5f), (int)(by + knobY - ksz * 0.5f), ksz, ksz, 0);",
               "    }",
               "}",
           ]
           (scripts / "VirtualAnalog.cs").write_text("\n".join(va_lines) + "\n", encoding="utf-8")
 
+          # 18l. HDPaint.cs & MediumPaint.cs: saat isPaintIconVir() aktif (landscape & portrait), sisakan 2 ikon saja (Chat kiri, Landscape/Rotasi kanan)
+          for mp_name, is_hd in (("HDPaint.cs", True), ("MediumPaint.cs", False)):
+              mp_p = scripts / mp_name
+              mp_r = mp_p.read_text(encoding="utf-8", errors="replace")
+              if is_hd:
+                  new_msg = (
+                      'public void paintMSG(MyGraphics g)\n'
+                      '\t{\n'
+                      '\t\tCanvas.resetTrans(g);\n'
+                      '\t\tg.setColor(0);\n'
+                      '\t\tif (!Canvas.isPaintIconVir())\n'
+                      '\t\t{\n'
+                      '\t\t\tint num = 0;\n'
+                      '\t\t\tif (Canvas.setShowIconMenu())\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tif (Canvas.currentMyScreen == MapScr.instance) { num = 140; g.drawImage(iconMenu[indexMenu], 65f, 35 + Canvas.countTab, 3); }\n'
+                      '\t\t\t\telse { num = 100; g.drawImage(iconMenu_2[indexMenu], 45f, 41 + Canvas.countTab, 3); }\n'
+                      '\t\t\t}\n'
+                      '\t\t\tif (Canvas.setShowMsg())\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tg.drawImage(imgMSG[indexMSG], num + imgMSG[0].w / 2, 40 + Canvas.countTab, 3);\n'
+                      '\t\t\t\tif (MessageScr.gI().isNewMsg)\n'
+                      '\t\t\t\t\tg.drawImage(imgNewMsg, num + imgMSG[0].w / 2 + imgMSG[indexMSG].w / 2 - 6, 40 + Canvas.countTab + imgMSG[indexMSG].h / 2 - 6, 3);\n'
+                      '\t\t\t}\n'
+                      '\t\t\treturn;\n'
+                      '\t\t}\n'
+                      '\t\tg.drawImage(MyScreen.imgChat[indexChat], 44, 40 + Canvas.countTab, 3);\n'
+                      '\t\tif (Canvas.currentMyScreen != RaceScr.me && !Bus.isRun)\n'
+                      '\t\t{\n'
+                      '\t\t\tg.drawImage(iconRota[indexRota], Canvas.w - 44, 40 + Canvas.countTab, 3);\n'
+                      '\t\t}\n'
+                      '\t}'
+                  )
+                  new_sb = (
+                      'public void setBack()\n'
+                      '\t{\n'
+                      '\t\tindexMenu = indexMSG = indexAction = indexFeel = 0;\n'
+                      '\t\tif (!Canvas.isPaintIconVir())\n'
+                      '\t\t{\n'
+                      '\t\t\treturn;\n'
+                      '\t\t}\n'
+                      '\t\tint topY = Canvas.countTab;\n'
+                      '\t\tint topH = 84 + Canvas.countTab;\n'
+                      '\t\tif (Canvas.isPointerClick)\n'
+                      '\t\t{\n'
+                      '\t\t\tif (Canvas.isPoint(0, topY, 92, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tisTranIcon = true;\n'
+                      '\t\t\t\tindexChat = 1;\n'
+                      '\t\t\t\tCanvas.isPointerClick = false;\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse if (Canvas.currentMyScreen != RaceScr.me && !Bus.isRun && Canvas.isPoint(Canvas.w - 92, topY, 92, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tisTranIcon = true;\n'
+                      '\t\t\t\tindexRota = 1;\n'
+                      '\t\t\t\tCanvas.isPointerClick = false;\n'
+                      '\t\t\t}\n'
+                      '\t\t}\n'
+                      '\t\tif (!isTranIcon) return;\n'
+                      '\t\tif (Canvas.isPointerDown)\n'
+                      '\t\t{\n'
+                      '\t\t\tif (indexChat == 1 && !Canvas.isPoint(0, topY, 92, topH)) indexChat = 0;\n'
+                      '\t\t\tif (indexRota == 1 && !Canvas.isPoint(Canvas.w - 92, topY, 92, topH)) indexRota = 0;\n'
+                      '\t\t}\n'
+                      '\t\tif (Canvas.isPointerRelease)\n'
+                      '\t\t{\n'
+                      '\t\t\tCanvas.isPointerRelease = false;\n'
+                      '\t\t\tisTranIcon = false;\n'
+                      '\t\t\tif (indexChat == 1 && Canvas.isPoint(0, topY, 92, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tindexChat = 0;\n'
+                      '\t\t\t\tCanvas.gI().doChat();\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse if (indexRota == 1 && Canvas.currentMyScreen != RaceScr.me && !Bus.isRun && Canvas.isPoint(Canvas.w - 92, topY, 92, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tindexRota = 0;\n'
+                      '\t\t\t\tif (Screen.orientation == ScreenOrientation.Portrait) { Screen.orientation = ScreenOrientation.LandscapeLeft; Canvas.isRotateTop = 2; }\n'
+                      '\t\t\t\telse { Screen.orientation = ScreenOrientation.Portrait; Canvas.isRotateTop = 1; }\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse { indexChat = 0; indexRota = 0; }\n'
+                      '\t\t}\n'
+                      '\t}'
+                  )
+              else:
+                  new_msg = (
+                      'public void paintMSG(MyGraphics g)\n'
+                      '\t{\n'
+                      '\t\tCanvas.resetTrans(g);\n'
+                      '\t\tg.setColor(0);\n'
+                      '\t\tif (!Canvas.isPaintIconVir())\n'
+                      '\t\t{\n'
+                      '\t\t\tint num = 0;\n'
+                      '\t\t\tif (Canvas.setShowIconMenu())\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tif (Canvas.currentMyScreen == MapScr.instance) { num = 70; g.drawImage(iconMenu[indexMenu], 33f, 18 + Canvas.countTab, 3); }\n'
+                      '\t\t\t\telse { num = 50; g.drawImage(iconMenu_2[indexMenu], 23f, 18 + Canvas.countTab, 3); }\n'
+                      '\t\t\t}\n'
+                      '\t\t\tif (Canvas.setShowMsg())\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tg.drawImage(imgMSG[indexMSG], num + imgMSG[0].w / 2, 18 + Canvas.countTab, 3);\n'
+                      '\t\t\t\tif (MessageScr.gI().isNewMsg)\n'
+                      '\t\t\t\t\tg.drawImage(imgNewMsg, num + imgMSG[0].w / 2 + imgMSG[indexMSG].w / 2 - 3, 18 + Canvas.countTab + imgMSG[indexMSG].h / 2 - 3, 3);\n'
+                      '\t\t\t}\n'
+                      '\t\t\treturn;\n'
+                      '\t\t}\n'
+                      '\t\tg.drawImage(MyScreen.imgChat[indexChat], 22, 20 + Canvas.countTab, 3);\n'
+                      '\t\tif (Canvas.currentMyScreen != RaceScr.me && !Bus.isRun)\n'
+                      '\t\t{\n'
+                      '\t\t\tg.drawImage(iconRota[indexRota], Canvas.w - 22, 20 + Canvas.countTab, 3);\n'
+                      '\t\t}\n'
+                      '\t}'
+                  )
+                  new_sb = (
+                      'public void setBack()\n'
+                      '\t{\n'
+                      '\t\tindexMenu = indexMSG = indexAction = indexFeel = 0;\n'
+                      '\t\tif (!Canvas.isPaintIconVir())\n'
+                      '\t\t{\n'
+                      '\t\t\treturn;\n'
+                      '\t\t}\n'
+                      '\t\tint topY = Canvas.countTab;\n'
+                      '\t\tint topH = 44 + Canvas.countTab;\n'
+                      '\t\tif (Canvas.isPointerClick)\n'
+                      '\t\t{\n'
+                      '\t\t\tif (Canvas.isPoint(0, topY, 48, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tisTranIcon = true;\n'
+                      '\t\t\t\tindexChat = 1;\n'
+                      '\t\t\t\tCanvas.isPointerClick = false;\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse if (Canvas.currentMyScreen != RaceScr.me && !Bus.isRun && Canvas.isPoint(Canvas.w - 48, topY, 48, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tisTranIcon = true;\n'
+                      '\t\t\t\tindexRota = 1;\n'
+                      '\t\t\t\tCanvas.isPointerClick = false;\n'
+                      '\t\t\t}\n'
+                      '\t\t}\n'
+                      '\t\tif (!isTranIcon) return;\n'
+                      '\t\tif (Canvas.isPointerDown)\n'
+                      '\t\t{\n'
+                      '\t\t\tif (indexChat == 1 && !Canvas.isPoint(0, topY, 48, topH)) indexChat = 0;\n'
+                      '\t\t\tif (indexRota == 1 && !Canvas.isPoint(Canvas.w - 48, topY, 48, topH)) indexRota = 0;\n'
+                      '\t\t}\n'
+                      '\t\tif (Canvas.isPointerRelease)\n'
+                      '\t\t{\n'
+                      '\t\t\tCanvas.isPointerRelease = false;\n'
+                      '\t\t\tisTranIcon = false;\n'
+                      '\t\t\tif (indexChat == 1 && Canvas.isPoint(0, topY, 48, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tindexChat = 0;\n'
+                      '\t\t\t\tCanvas.gI().doChat();\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse if (indexRota == 1 && Canvas.currentMyScreen != RaceScr.me && !Bus.isRun && Canvas.isPoint(Canvas.w - 48, topY, 48, topH))\n'
+                      '\t\t\t{\n'
+                      '\t\t\t\tindexRota = 0;\n'
+                      '\t\t\t\tif (Screen.orientation == ScreenOrientation.Portrait) { Screen.orientation = ScreenOrientation.LandscapeLeft; Canvas.isRotateTop = 2; }\n'
+                      '\t\t\t\telse { Screen.orientation = ScreenOrientation.Portrait; Canvas.isRotateTop = 1; }\n'
+                      '\t\t\t}\n'
+                      '\t\t\telse { indexChat = 0; indexRota = 0; }\n'
+                      '\t\t}\n'
+                      '\t}'
+                  )
+              mp_r = __replace_method(mp_r, r'public\s+void\s+paintMSG\s*\(\s*MyGraphics\s+g\s*\)', new_msg, f"{mp_name}.paintMSG")
+              mp_r = __replace_method(mp_r, r'public\s+void\s+setBack\s*\(\s*\)', new_sb, f"{mp_name}.setBack")
+              mp_p.write_text(mp_r, encoding="utf-8")
+          print("OK: HDPaint & MediumPaint 2 ikon saja (Chat kiri, Rotasi/Landscape kanan)")
           # 18j. CocoGuard.cs: watermark https://avatarcoco.my.id (gaya gift + obfusc XOR + FNV-1a + Android package check + heartbeat aman)
           wm_text = "https://avatarcoco.my.id"
           wm_key = 0x5A
