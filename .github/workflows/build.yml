@@ -40,7 +40,7 @@ jobs:
             echo "INFO: Keystore secrets belum diset, memakai debug key default."
           fi
 
-      - name: Patch Avatar Coco 258 (Icon, Splash, Rounded UI, CustomTab, Chat Title, HD, Server, ARM64)
+      - name: Patch Avatar Coco 258 (All-in-One)
         env:
           PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
         run: |
@@ -121,7 +121,7 @@ jobs:
           ps.write_text(nl.join(out) + nl, encoding="utf-8")
           print("OK: ProjectSettings.asset dipatch")
 
-          # 2. Siapkan gambar Splash Branding
+          # 2. Siapkan gambar Splash Branding (dipakai Unity & Android res/drawable-nodpi/splash_bg.png)
           branding_dir = root / "Assets" / "Branding"
           branding_dir.mkdir(parents=True, exist_ok=True)
           custom_splash = pathlib.Path("splash.png")
@@ -133,7 +133,7 @@ jobs:
               shutil.copy2(default_splash, branding_dir / "SplashBg.png")
               print("OK: Memakai Assets/Resources/Spash.png sebagai SplashBg.png")
 
-          # 3. Editor Scripts: ForceAndroid64.cs, ForceHDTextures.cs, ForceBranding.cs
+          # 3. Editor Scripts
           ed_dir = root / "Assets" / "Editor"
           ed_dir.mkdir(parents=True, exist_ok=True)
 
@@ -281,9 +281,125 @@ jobs:
           }
           #endif
           """).lstrip(), encoding="utf-8")
-          print("OK: Editor scripts dibuat")
 
-          # 4. RoundedUI.cs (9-slice sudut membulat anti-aliased cream/brown & gold button)
+          (ed_dir / "InjectAndroidResSplash.cs").write_text(textwrap.dedent("""
+          #if UNITY_EDITOR && UNITY_ANDROID
+          using System;
+          using System.IO;
+          using System.Xml;
+          using UnityEditor.Android;
+          using UnityEngine;
+
+          public class InjectAndroidResSplash : IPostGenerateGradleAndroidProject
+          {
+              public int callbackOrder => 999;
+
+              public void OnPostGenerateGradleAndroidProject(string path)
+              {
+                  try
+                  {
+                      string srcPng = Path.Combine(Application.dataPath, "Branding", "SplashBg.png");
+                      if (!File.Exists(srcPng))
+                      {
+                          Debug.LogWarning("[InjectAndroidResSplash] SplashBg.png tidak ditemukan: " + srcPng);
+                          return;
+                      }
+
+                      DirectoryInfo parent = Directory.GetParent(path);
+                      string launcherRes = (parent != null) ? Path.Combine(parent.FullName, "launcher", "src", "main", "res") : "";
+                      string unityRes = Path.Combine(path, "src", "main", "res");
+                      string targetRes = (!string.IsNullOrEmpty(launcherRes) && Directory.Exists(launcherRes)) ? launcherRes : unityRes;
+
+                      string nodpiDir = Path.Combine(targetRes, "drawable-nodpi");
+                      Directory.CreateDirectory(nodpiDir);
+                      File.Copy(srcPng, Path.Combine(nodpiDir, "splash_bg.png"), true);
+
+                      string drawableDir = Path.Combine(targetRes, "drawable");
+                      Directory.CreateDirectory(drawableDir);
+                      string xmlContent =
+                          "<?xml version=\\"1.0\\" encoding=\\"utf-8\\"?>\\n" +
+                          "<layer-list xmlns:android=\\"http://schemas.android.com/apk/res/android\\">\\n" +
+                          "    <item>\\n" +
+                          "        <bitmap\\n" +
+                          "            android:src=\\"@drawable/splash_bg\\"\\n" +
+                          "            android:gravity=\\"fill\\" />\\n" +
+                          "    </item>\\n" +
+                          "</layer-list>\\n";
+                      File.WriteAllText(Path.Combine(drawableDir, "launch_screen.xml"), xmlContent);
+
+                      PatchStylesDir(unityRes);
+                      if (!string.IsNullOrEmpty(launcherRes) && Directory.Exists(launcherRes))
+                      {
+                          PatchStylesDir(launcherRes);
+                      }
+
+                      Debug.Log("[InjectAndroidResSplash] Berhasil pasang res/drawable-nodpi/splash_bg.png ke " + targetRes);
+                  }
+                  catch (Exception ex)
+                  {
+                      Debug.LogWarning("[InjectAndroidResSplash] Gagal inject res splash: " + ex.Message);
+                  }
+              }
+
+              private void PatchStylesDir(string resRoot)
+              {
+                  if (!Directory.Exists(resRoot)) return;
+                  foreach (string file in Directory.GetFiles(resRoot, "styles.xml", SearchOption.AllDirectories))
+                  {
+                      try
+                      {
+                          XmlDocument doc = new XmlDocument();
+                          doc.Load(file);
+                          bool changed = false;
+                          XmlNodeList styles = doc.GetElementsByTagName("style");
+                          foreach (XmlNode node in styles)
+                          {
+                              XmlElement el = node as XmlElement;
+                              if (el == null) continue;
+                              string name = el.GetAttribute("name");
+                              if (name != "UnityThemeSelector" && name != "BaseUnityTheme") continue;
+
+                              XmlElement found = null;
+                              foreach (XmlNode child in el.ChildNodes)
+                              {
+                                  XmlElement item = child as XmlElement;
+                                  if (item != null && item.Name == "item" && item.GetAttribute("name") == "android:windowBackground")
+                                  {
+                                      found = item;
+                                      break;
+                                  }
+                              }
+                              if (found != null)
+                              {
+                                  found.InnerText = "@drawable/launch_screen";
+                              }
+                              else
+                              {
+                                  XmlElement newItem = doc.CreateElement("item");
+                                  newItem.SetAttribute("name", "android:windowBackground");
+                                  newItem.InnerText = "@drawable/launch_screen";
+                                  el.AppendChild(newItem);
+                              }
+                              changed = true;
+                          }
+                          if (changed)
+                          {
+                              doc.Save(file);
+                              Debug.Log("[InjectAndroidResSplash] styles.xml dipatch: " + file);
+                          }
+                      }
+                      catch (Exception ex)
+                      {
+                          Debug.LogWarning("[InjectAndroidResSplash] Skip styles.xml " + file + ": " + ex.Message);
+                      }
+                  }
+              }
+          }
+          #endif
+          """).lstrip(), encoding="utf-8")
+          print("OK: Editor scripts dibuat (termasuk InjectAndroidResSplash.cs)")
+
+          # 4. RoundedUI.cs
           (scripts / "RoundedUI.cs").write_text(textwrap.dedent("""
           using UnityEngine;
 
@@ -446,7 +562,7 @@ jobs:
           """).lstrip(), encoding="utf-8")
           print("OK: RoundedUI.cs dibuat")
 
-          # 5. Stub iOSPlugins.cs (IL2CPP ARM64)
+          # 5. Stub iOSPlugins.cs
           (scripts / "iOSPlugins.cs").write_text(textwrap.dedent("""
           using System.Runtime.InteropServices;
           using UnityEngine;
@@ -496,9 +612,8 @@ jobs:
               public static void purchaseItem(string itemID, string userName, string gameID) { if (Application.platform != 0) _purchaseItem(itemID, userName, gameID); }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: iOSPlugins.cs dipatch")
 
-          # 6. Patch ScaleGUI.cs (targetHeight = 540f)
+          # 6. ScaleGUI.cs
           (scripts / "ScaleGUI.cs").write_text(textwrap.dedent("""
           using System.Collections.Generic;
           using UnityEngine;
@@ -562,15 +677,14 @@ jobs:
               public static float scaleY(float y) { return (!scaleScreen) ? y : (y * HEIGHT / (float)Screen.height); }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: ScaleGUI.cs dipatch")
 
-          # 7. Patch GameMidlet.cs (1 server 195.63.225.58:25361)
+          # 7. GameMidlet.cs (Pilih server -> Avatar coco, 195.63.225.58:25361)
           gm = scripts / "GameMidlet.cs"
           gm_raw = gm.read_text(encoding="utf-8", errors="replace")
           gm_reps = [
               (r'IPEng\s*=\s*"[^"]*";', 'IPEng = "195.63.225.58";'),
               (r'PORTEng\s*=\s*\d+;', 'PORTEng = 25361;'),
-              (r'nameSVEng\s*=\s*new\s+string\[\d+\]\s*\{[^}]*\};', 'nameSVEng = new string[2] { "Xứ Sở Diệu Kỳ", "Thành Phố Hoàn Mỹ" };'),
+              (r'nameSVEng\s*=\s*new\s+string\[\d+\]\s*\{[^}]*\};', 'nameSVEng = new string[2] { "Pilih server", "Avatar coco" };'),
               (r'IP\[0\]\s*=\s*new\s+string\[\d+\]\[\];', 'IP[0] = new string[1][];'),
               (r'PORT\[0\]\s*=\s*new\s+int\[\d+\]\[\];', 'PORT[0] = new int[1][];'),
               (r'IP\[0\]\[0\]\s*=\s*new\s+string\[\d+\]\s*\{[^}]*\};', 'IP[0][0] = new string[1] { "195.63.225.58" };'),
@@ -587,7 +701,7 @@ jobs:
           gm.write_text(gm_raw, encoding="utf-8")
           print("OK: GameMidlet.cs dipatch")
 
-          # 8. Patch T.cs
+          # 8. T.cs (Pilih server -> Avatar coco, teks gagal konek)
           tcs = scripts / "T.cs"
           t_raw = tcs.read_text(encoding="utf-8", errors="replace")
           new_get_sv = (
@@ -598,8 +712,8 @@ jobs:
               '\t\t\tnew string[1][],\n'
               '\t\t\tnew string[1][]\n'
               '\t\t};\n'
-              '\t\tarray[0][0] = new string[2] { "Xứ Sở Diệu Kỳ", "Thành Phố Hoàn Mỹ" };\n'
-              '\t\tarray[1][0] = new string[2] { "Xứ Sở Diệu Kỳ", "Thành Phố Hoàn Mỹ" };\n'
+              '\t\tarray[0][0] = new string[2] { "Pilih server", "Avatar coco" };\n'
+              '\t\tarray[1][0] = new string[2] { "Pilih server", "Avatar coco" };\n'
               '\t\treturn array;\n'
               '\t}'
           )
@@ -612,14 +726,21 @@ jobs:
           assert nt == 1, "T.cs getNameServer() tidak cocok"
           t_raw = t_raw.replace(
               'connectFail = "Kết nối thất bại. Bạn có muốn cập nhật lại danh sách Thành Phố.";',
-              'connectFail = "Kết nối thất bại. Vui lòng thử lại.";',
+              'connectFail = "Koneksi gagal. Coba sambungkan lagi?";',
           )
           tcs.write_text(t_raw, encoding="utf-8")
-          print("OK: T.cs dipatch")
+          print("OK: T.cs dipatch (Pilih server > Avatar coco)")
 
-          # 9. Matikan update server + Rounded highlight di ServerListScr.cs & LoginScr.cs
+          # 9. ServerListScr.cs & LoginScr.cs (matikan update + doUpdateServer langsung konek ulang)
           sl = scripts / "ServerListScr.cs"
           sl_raw = sl.read_text(encoding="utf-8", errors="replace")
+          sl_raw, n_upd = re.subn(
+              r'public\s+void\s+doUpdateServer\s*\(\s*\)\s*\{[\s\S]*?Net\.connectHTTP\([^;]*;\s*\}\s*\}',
+              lambda m: 'public void doUpdateServer()\n\t{\n\t\tCanvas.endDlg();\n\t\tCanvas.connect();\n\t}',
+              sl_raw,
+              count=1,
+          )
+          assert n_upd == 1, "doUpdateServer() di ServerListScr.cs tidak cocok"
           sl_raw = re.sub(r'GameMidlet\.flatForm\("http://wap\.teamobi\.com\?info=checkupdate[^;]*;', '/* checkupdate disabled */;', sl_raw)
           sl_raw = re.sub(r'Net\.connectHTTP\(GameMidlet\.linkGetHost\[[^\]]*\]\[[^\]]*\],\s*this\);', '/* server list update disabled */;', sl_raw)
           sl_raw = sl_raw.replace('GameMidlet.IP = array;', '/* IP locked */')
@@ -638,7 +759,128 @@ jobs:
           lg.write_text(lg_raw, encoding="utf-8")
           print("OK: ServerListScr.cs & LoginScr.cs dipatch")
 
-          # 10. ipKeyboard.cs (paksa hideInput = true)
+          # 10. GlobalLogicHandler.cs (tombol Có konek ulang + tampilkan alasan error jika ada)
+          glh = scripts / "GlobalLogicHandler.cs"
+          glh_raw = glh.read_text(encoding="utf-8", errors="replace")
+          glh_raw, ng1 = re.subn(
+              r'(private\s+class\s+IActionConnectFailYes[\s\S]*?)ServerListScr\.gI\(\)\.doUpdateServer\(\);',
+              lambda m: m.group(1) + 'Canvas.connect();',
+              glh_raw,
+              count=1,
+          )
+          assert ng1 == 1, "IActionConnectFailYes di GlobalLogicHandler.cs tidak cocok"
+          glh_raw, ng2 = re.subn(
+              r'Canvas\.msgdlg\.setInfoLR\(T\.connectFail,',
+              lambda m: 'Canvas.msgdlg.setInfoLR(T.connectFail + ((Session_ME.lastError.Length > 0) ? ("\\n" + Session_ME.lastError) : string.Empty),',
+              glh_raw,
+              count=1,
+          )
+          assert ng2 == 1, "setInfoLR(T.connectFail) di GlobalLogicHandler.cs tidak cocok"
+          glh.write_text(glh_raw, encoding="utf-8")
+          print("OK: GlobalLogicHandler.cs dipatch")
+
+          # 11. Session_ME.cs (auto-retry 1x, lastError, null-safe handler, return bool)
+          sm = scripts / "Session_ME.cs"
+          sm_raw = sm.read_text(encoding="utf-8", errors="replace")
+          sm_raw, ns1 = re.subn(
+              r'(public\s+static\s+MyVector\s+recieveMsg\s*=\s*new\s+MyVector\(\);)',
+              lambda m: m.group(1) + '\n\tpublic static string lastError = string.Empty;',
+              sm_raw,
+              count=1,
+          )
+          assert ns1 == 1, "recieveMsg di Session_ME.cs tidak cocok"
+          sm_raw, ns2 = re.subn(
+              r'(else\s*\{\s*)(messageHandler\.onConnectionFail\(\);)',
+              lambda m: m.group(1) + 'lastError = "Server tutup koneksi (<500ms)";\n\t\t\t\t' + m.group(2),
+              sm_raw,
+              count=1,
+          )
+          assert ns2 == 1, "onConnectionFail(<500ms) di Session_ME.cs tidak cocok"
+
+          new_net = textwrap.dedent("""\
+          private void NetworkInit()
+          \t{
+          \t\tOut.println("NetworkInit");
+          \t\tisCancel = false;
+          \t\tconnecting = true;
+          \t\tThread.CurrentThread.Priority = System.Threading.ThreadPriority.Highest;
+          \t\tlastError = string.Empty;
+          \t\tbool ok = false;
+          \t\tfor (int attempt = 0; attempt < 2 && !ok && !isCancel; attempt++)
+          \t\t{
+          \t\t\tconnected = true;
+          \t\t\tconnecting = true;
+          \t\t\tok = doConnectInternal(host, port);
+          \t\t\tif (!ok && attempt == 0 && !isCancel)
+          \t\t\t{
+          \t\t\t\ttry { Thread.Sleep(300); } catch (Exception) { }
+          \t\t\t}
+          \t\t}
+          \t\tif (ok)
+          \t\t{
+          \t\t\tif (messageHandler != null) messageHandler.onConnectOK();
+          \t\t}
+          \t\telse
+          \t\t{
+          \t\t\tIMessageHandler mh = messageHandler;
+          \t\t\tclose();
+          \t\t\tif (mh != null) mh.onConnectionFail();
+          \t\t}
+          \t}
+
+          \tpublic void doConnect(string host, int port)
+          \t{
+          \t\tif (!doConnectInternal(host, port))
+          \t\t{
+          \t\t\tif (messageHandler != null) messageHandler.onConnectionFail();
+          \t\t}
+          \t}
+
+          \tprivate bool doConnectInternal(string host, int port)
+          \t{
+          \t\ttry
+          \t\t{
+          \t\t\tisStart = true;
+          \t\t\ttimeStart = Canvas.getTick();
+          \t\t\tsc = new TcpClient();
+          \t\t\tsc.NoDelay = true;
+          \t\t\tsc.Connect(host, port);
+          \t\t\tdataStream = sc.GetStream();
+          \t\t\tisStart = false;
+          \t\t\tdis = new BinaryReader(dataStream, new UTF8Encoding());
+          \t\t\tdos = new BinaryWriter(dataStream, new UTF8Encoding());
+          \t\t\tnew Thread(sender.run).Start();
+          \t\t\tMessageCollector @object = new MessageCollector();
+          \t\t\tOut.println("new -----");
+          \t\t\tcollectorThread = new Thread(@object.run);
+          \t\t\tcollectorThread.Start();
+          \t\t\ttimeConnected = currentTimeMillis();
+          \t\t\tconnecting = false;
+          \t\t\tdoSendMessage(new Message(-27));
+          \t\t\tlastError = string.Empty;
+          \t\t\treturn true;
+          \t\t}
+          \t\tcatch (Exception ex)
+          \t\t{
+          \t\t\tlastError = ex.GetType().Name + ": " + ex.Message;
+          \t\t\tDebug.Log("doConnect fail (" + host + ":" + port + "): " + lastError);
+          \t\t\tcleanNetwork();
+          \t\t\treturn false;
+          \t\t}
+          \t}
+
+          """)
+          sm_raw, ns3 = re.subn(
+              r'private\s+void\s+NetworkInit\s*\(\s*\)[\s\S]*?public\s+void\s+doConnect\s*\(\s*string\s+host,\s*int\s+port\s*\)[\s\S]*?(?=\s*public\s+void\s+sendMessage\s*\()',
+              lambda m: new_net,
+              sm_raw,
+              count=1,
+          )
+          assert ns3 == 1, "NetworkInit/doConnect di Session_ME.cs tidak cocok"
+          sm.write_text(sm_raw, encoding="utf-8")
+          print("OK: Session_ME.cs dipatch (retry 1x + lastError)")
+
+          # 12. ipKeyboard.cs
           (scripts / "ipKeyboard.cs").write_text(textwrap.dedent("""
           using UnityEngine;
 
@@ -707,9 +949,8 @@ jobs:
               }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: ipKeyboard.cs dipatch")
 
-          # 11. ChatTextField.cs (naik otomatis di atas keyboard)
+          # 13. ChatTextField.cs
           ctf = scripts / "ChatTextField.cs"
           ctf_raw = ctf.read_text(encoding="utf-8", errors="replace")
           ctf_raw, nc1 = re.subn(
@@ -744,35 +985,36 @@ jobs:
           )
           assert nc2 == 1, "TField.currentTField di ChatTextField.cs tidak cocok"
           ctf.write_text(ctf_raw, encoding="utf-8")
-          print("OK: ChatTextField.cs dipatch")
 
-          # 12. ChatPopup.cs (deteksi "\n\n..." dari VPS & angkat balon chat di atas title)
+          # 14. ChatPopup.cs + Base.cs + Avatar.cs + MapScr.cs (chat naik otomatis khusus karakter bertitel)
           cp = scripts / "ChatPopup.cs"
           cp_raw = cp.read_text(encoding="utf-8", errors="replace")
           cp_raw, ncp1 = re.subn(
               r'(public\s+int\s+countDown;)',
-              lambda m: m.group(1) + '\n\tpublic bool hasTitle;',
+              lambda m: m.group(1) + '\n\tpublic bool hasTitle;\n\tpublic bool hasTitleTag;',
               cp_raw,
               count=1,
           )
           assert ncp1 == 1, "countDown di ChatPopup.cs tidak cocok"
           cp_raw, ncp2 = re.subn(
               r'(if\s*\(\s*onMainMenu\.isOngame\s*\)\s*\{\s*yc\s*-=\s*20\s*\*\s*AvMain\.hd;\s*\})',
-              lambda m: m.group(1) + '\n\t\tif (hasTitle)\n\t\t{\n\t\t\tyc -= 34;\n\t\t}',
+              lambda m: m.group(1) + '\n\t\tif (hasTitle && Canvas.currentMyScreen != BoardScr.me)\n\t\t{\n\t\t\tyc -= 40;\n\t\t}',
               cp_raw,
               count=1,
           )
           assert ncp2 == 1, "setPos() di ChatPopup.cs tidak cocok"
           cp_inject = (
               '\n\t\tif (chat == null) chat = string.Empty;'
+              '\n\t\tchat = chat.Replace("\\r\\n", "\\n");'
               '\n\t\tif (chat.Contains("\\n\\n..."))'
               '\n\t\t{'
+              '\n\t\t\thasTitleTag = true;'
               '\n\t\t\thasTitle = true;'
               '\n\t\t\tchat = chat.Replace("\\n\\n...", string.Empty).TrimEnd();'
               '\n\t\t}'
               '\n\t\telse'
               '\n\t\t{'
-              '\n\t\t\thasTitle = false;'
+              '\n\t\t\thasTitleTag = false;'
               '\n\t\t}'
           )
           cp_raw, ncp3 = re.subn(
@@ -783,9 +1025,67 @@ jobs:
           )
           assert ncp3 == 1, "prepareData() di ChatPopup.cs tidak cocok"
           cp.write_text(cp_raw, encoding="utf-8")
-          print("OK: ChatPopup.cs dipatch (chat naik saat pakai title)")
 
-          # 13. CustomTab.cs (proporsional, tab ramping, tombol X 44x44 rapi)
+          bs = scripts / "Base.cs"
+          bs_raw = bs.read_text(encoding="utf-8", errors="replace")
+          bs_raw, nb1 = re.subn(
+              r'(chat\.setPos\(x,\s*y - 45\);)',
+              lambda m: 'chat.hasTitle = chat.hasTitleTag || hasTitleEffect();\n\t\t\t' + m.group(1),
+              bs_raw,
+          )
+          assert nb1 == 2, f"Base.cs chat.setPos tidak cocok (nb1={nb1})"
+          helper_title = (
+              '\n\tpublic bool hasTitleEffect()\n'
+              '\t{\n'
+              '\t\tif (LoadMap.effManager == null) return false;\n'
+              '\t\tfor (int i = 0; i < LoadMap.effManager.size(); i++)\n'
+              '\t\t{\n'
+              '\t\t\tEffectManager em = (EffectManager)LoadMap.effManager.elementAt(i);\n'
+              '\t\t\tif (em != null && em.style == 0 && em.loop == -1 && em.loopType == 0 && em.idPlayer == IDDB)\n'
+              '\t\t\t{\n'
+              '\t\t\t\treturn true;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\treturn false;\n'
+              '\t}\n'
+          )
+          bs_raw, nb2 = re.subn(
+              r'(public\s+void\s+addChat\()',
+              lambda m: helper_title + '\n\t' + m.group(1),
+              bs_raw,
+              count=1,
+          )
+          assert nb2 == 1, "Base.cs addChat tidak cocok"
+          bs.write_text(bs_raw, encoding="utf-8")
+
+          av = scripts / "Avatar.cs"
+          av_raw = av.read_text(encoding="utf-8", errors="replace")
+          av_raw, na1 = re.subn(
+              r'(chat\.setPos\(x,\s*y - 45\);)',
+              lambda m: 'chat.hasTitle = chat.hasTitleTag || hasTitleEffect();\n\t\t\t\t' + m.group(1),
+              av_raw,
+              count=1,
+          )
+          assert na1 == 1, "Avatar.cs chat.setPos tidak cocok"
+          av.write_text(av_raw, encoding="utf-8")
+
+          ms = scripts / "MapScr.cs"
+          ms_raw = ms.read_text(encoding="utf-8", errors="replace")
+          ms_raw, nm1 = re.subn(
+              r'(avatar\.chat\.setPos\(avatar\.x,\s*avatar\.y - 45\);)',
+              lambda m: 'avatar.chat.hasTitle = avatar.chat.hasTitleTag || avatar.hasTitleEffect();\n\t\t\t\t' + m.group(1),
+              ms_raw,
+              count=1,
+          )
+          assert nm1 == 1, "MapScr.cs avatar.chat.setPos tidak cocok"
+          ms_raw = ms_raw.replace(
+              'MessageScr.gI().addText(avatar.name, text);',
+              'MessageScr.gI().addText(avatar.name, (text != null) ? text.Replace("\\n\\n...", string.Empty).TrimEnd() : string.Empty);',
+          )
+          ms.write_text(ms_raw, encoding="utf-8")
+          print("OK: ChatPopup/Base/Avatar/MapScr dipatch (khusus pemain bertitel)")
+
+          # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
           ct_raw = ct.read_text(encoding="utf-8", errors="replace")
           new_setsize = (
@@ -832,9 +1132,8 @@ jobs:
           )
           assert nct4 == 1, "imgCloseTab di CustomTab.cs tidak cocok"
           ct.write_text(ct_raw, encoding="utf-8")
-          print("OK: CustomTab.cs dipatch")
 
-          # 14. Canvas.cs
+          # 16. Canvas.cs (hardcode IP/port sebelum setHandler + keyboard + scaleFactor)
           cv = scripts / "Canvas.cs"
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
           cv_raw, n_ip = re.subn(
@@ -844,6 +1143,13 @@ jobs:
               count=1,
           )
           assert n_ip == 1, "Baris connect IP di Canvas.cs tidak cocok"
+          cv_raw, n_hc = re.subn(
+              r'(Session_ME\.gI\(\)\.setHandler\(GlobalMessageHandler\.gI\(\)\);)',
+              lambda m: 'text = "195.63.225.58";\n\t\tnum2 = 25361;\n\t\tMiniMap.nameSV = "Avatar coco";\n\t\tGameMidlet.gameID = "12";\n\t\t' + m.group(1),
+              cv_raw,
+              count=1,
+          )
+          assert n_hc == 1, "setHandler di Canvas.cs tidak cocok"
           cv_raw, n_ik = re.subn(
               r'(if\s*\(\s*ChatTextField\.isShow\s*\|\|\s*isRe\s*\|\|\s*Screen\.orientation\s*==\s*ScreenOrientation\.Portrait\s*\)\s*\{\s*setSize\(w,\s*ih\);)',
               lambda m: m.group(1) + '\n\t\t\tif (ChatTextField.isShow && ChatTextField.instance != null) { ChatTextField.gI().init(ih); }',
@@ -884,7 +1190,7 @@ jobs:
           cv.write_text(cv_raw, encoding="utf-8")
           print("OK: Canvas.cs dipatch")
 
-          # 15. Main.cs
+          # 17. Main.cs
           mn = scripts / "Main.cs"
           mn_raw = mn.read_text(encoding="utf-8", errors="replace")
           mn_raw, n3 = re.subn(
@@ -895,9 +1201,8 @@ jobs:
           )
           assert n3 == 1, f"OnGUI() di Main.cs tidak cocok (n3={n3})"
           mn.write_text(mn_raw, encoding="utf-8")
-          print("OK: Main.cs dipatch")
 
-          # 16. HDPaint.cs (panel rounded cream + brown border seperti SS 3)
+          # 18. HDPaint.cs
           hd = scripts / "HDPaint.cs"
           hd_raw = hd.read_text(encoding="utf-8", errors="replace")
           hd_raw, nh1 = re.subn(
@@ -915,7 +1220,7 @@ jobs:
           )
           assert nh2 == 1, "paintPopupBack di HDPaint.cs tidak cocok"
           hd.write_text(hd_raw, encoding="utf-8")
-          print("OK: HDPaint.cs dipatch (rounded cream/brown)")
+          print("OK: Semua patch selesai!")
           PY
 
       - name: Cache Unity Library (HD Uncompressed)
