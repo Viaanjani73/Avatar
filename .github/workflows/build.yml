@@ -1274,6 +1274,7 @@ jobs:
           tr_path = pathlib.Path("vi_to_id.json")
           assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
           tr_map = json.loads(tr_path.read_text(encoding="utf-8"))
+          tr_strip = {k.strip(): v.strip() for k, v in tr_map.items()}
           skip_files = {"FontB.cs", "TField.cs"}
           token_re = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"', re.S)
           vi_re = re.compile(
@@ -1295,9 +1296,15 @@ jobs:
                       return tok
                   is_verbatim = tok.startswith('@"')
                   inner = tok[2:-1].replace('""', '"') if is_verbatim else tok[1:-1]
+                  val = None
                   if inner in tr_map:
-                      file_changed[0] += 1
                       val = tr_map[inner]
+                  elif inner.strip() in tr_strip:
+                      lead = inner[:len(inner) - len(inner.lstrip())]
+                      trail = inner[len(inner.rstrip()):]
+                      val = lead + tr_strip[inner.strip()] + trail
+                  if val is not None:
+                      file_changed[0] += 1
                       if is_verbatim:
                           return '@"' + val.replace('"', '""') + '"'
                       return '"' + val + '"'
@@ -1310,7 +1317,7 @@ jobs:
                   total_replaced += file_changed[0]
           print(f"OK: Terjemahan selesai! Total string literal diganti: {total_replaced}")
           print(f"Sisa string Vietnam di luar FontB/TField: {len(leftovers)}")
-          for item in leftovers[:30]:
+          for item in leftovers:
               print("  LEFTOVER:", item)
           print("OK: Semua patch selesai!")
           PY
