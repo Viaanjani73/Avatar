@@ -363,7 +363,7 @@ jobs:
                   }
                   Debug.Log("Init Scale GUI: Screen.w=" + Screen.width + " Screen.h=" + Screen.height + " eff.w=" + sw + " eff.h=" + sh);
 
-                  const float targetHeight = 1080f;
+                  const float targetHeight = 540f;
                   scaleFactor = (sh > targetHeight) ? ((float)sh / targetHeight) : 1f;
                   WIDTH = (float)sw / scaleFactor;
                   HEIGHT = (float)sh / scaleFactor;
