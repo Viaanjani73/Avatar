@@ -1093,7 +1093,7 @@ jobs:
           ms.write_text(ms_raw, encoding="utf-8")
           print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 16 + title di atas ekor)")
 
-          # 14b. SplashScr.cs (Bg.jpg + pemilih bahasa Indonesia / English saat buka aplikasi)
+          # 14b. SplashScr.cs (Bg.jpg Super HD cover proporsional + pemilih 2 bahasa tepat di tengah)
           sps = scripts / "SplashScr.cs"
           sps_raw = sps.read_text(encoding="utf-8", errors="replace")
           old_sp_line = 'imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);'
@@ -1125,16 +1125,19 @@ jobs:
           new_sp_logic = (
               'private void getLangBtnRects(out int bx1, out int bx2, out int by, out int bw, out int bh)\n'
               '\t{\n'
-              '\t\tint sw = (Canvas.w > 0) ? Canvas.w : (int)ScaleGUI.WIDTH;\n'
-              '\t\tint sh = (Canvas.hCan > 0) ? Canvas.hCan : (int)ScaleGUI.HEIGHT;\n'
-              '\t\tint gap = 18 * AvMain.hd;\n'
+              '\t\tint sw = (int)ScaleGUI.WIDTH;\n'
+              '\t\tint sh = (int)ScaleGUI.HEIGHT;\n'
+              '\t\tint gap = 16 * AvMain.hd;\n'
               '\t\tbw = 115 * AvMain.hd;\n'
               '\t\tif (bw * 2 + gap + 24 * AvMain.hd > sw)\n'
               '\t\t{\n'
               '\t\t\tbw = (sw - gap - 24 * AvMain.hd) / 2;\n'
               '\t\t}\n'
               '\t\tbh = 36 * AvMain.hd;\n'
-              '\t\tby = sh - bh - 26 * AvMain.hd;\n'
+              '\t\tint titleH = 26 * AvMain.hd;\n'
+              '\t\tint spaceY = 8 * AvMain.hd;\n'
+              '\t\tint totalH = titleH + spaceY + bh;\n'
+              '\t\tby = (sh - totalH) / 2 + titleH + spaceY;\n'
               '\t\tbx1 = (sw - (bw * 2 + gap)) / 2;\n'
               '\t\tbx2 = bx1 + bw + gap;\n'
               '\t}\n\n'
@@ -1236,17 +1239,25 @@ jobs:
               'public override void paint(MyGraphics g)\n'
               '\t{\n'
               '\t\tCanvas.resetTrans(g);\n'
+              '\t\tint sw = (int)ScaleGUI.WIDTH;\n'
+              '\t\tint sh = (int)ScaleGUI.HEIGHT;\n'
               '\t\tg.setColor(0);\n'
-              '\t\tg.fillRect(0f, 0f, (int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT);\n'
-              '\t\tif (imgLogo != null)\n'
+              '\t\tg.fillRect(0f, 0f, sw, sh);\n'
+              '\t\tif (imgLogo != null && imgLogo.w > 0 && imgLogo.h > 0)\n'
               '\t\t{\n'
-              '\t\t\tg.drawImageScale(imgLogo, 0, 0, (int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT, 0);\n'
+              '\t\t\tfloat sX = (float)sw / (float)imgLogo.w;\n'
+              '\t\t\tfloat sY = (float)sh / (float)imgLogo.h;\n'
+              '\t\t\tfloat sc = (sX > sY) ? sX : sY;\n'
+              '\t\t\tint dw = (int)(imgLogo.w * sc);\n'
+              '\t\t\tint dh = (int)(imgLogo.h * sc);\n'
+              '\t\t\tint dx = (sw - dw) / 2;\n'
+              '\t\t\tint dy = (sh - dh) / 2;\n'
+              '\t\t\tg.drawImageScale(imgLogo, dx, dy, dw, dh, 0);\n'
               '\t\t}\n'
               '\t\tif (onMainMenu.iChangeGame == 0)\n'
               '\t\t{\n'
               '\t\t\tint bx1, bx2, by, bw, bh;\n'
               '\t\t\tgetLangBtnRects(out bx1, out bx2, out by, out bw, out bh);\n'
-              '\t\t\tint sw = (Canvas.w > 0) ? Canvas.w : (int)ScaleGUI.WIDTH;\n'
               '\t\t\tstring title = "Pilih Bahasa / Select Language";\n'
               '\t\t\tint tw = Canvas.normalFont.getWidth(title) + 28 * AvMain.hd;\n'
               '\t\t\tint span = (bx2 + bw) - bx1;\n'
@@ -1281,7 +1292,7 @@ jobs:
           )
           assert nsp_p == 1, "paint() di SplashScr.cs tidak cocok"
           sps.write_text(sps_raw, encoding="utf-8")
-          print("OK: SplashScr.cs dipatch (Bg.jpg + pemilih 2 bahasa Indonesia/English)")
+          print("OK: SplashScr.cs (Bg.jpg Super HD cover proporsional + tombol bahasa di tengah)")
 
           # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
@@ -1454,15 +1465,34 @@ jobs:
           assert nh2 == 1, "paintPopupBack di HDPaint.cs tidak cocok"
           hd.write_text(hd_raw, encoding="utf-8")
 
-          # 18b. OptionScr.cs: tampilkan baris Bahasa (mapFocus[4]) Indonesia <-> English
+          # 18b. OptionScr.cs: 5 baris simetris (Nama, Petunjuk, Suara 0..100, Kontrol Panah/Analog, Bahasa)
+          def __replace_method(src, sig_pattern, new_body, label):
+              m = re.search(sig_pattern, src)
+              assert m is not None, f"Method tidak ditemukan: {label}"
+              bstart = src.find("{", m.start())
+              assert bstart != -1, f"Kurung buka tidak ditemukan: {label}"
+              depth = 0
+              end = -1
+              for idx in range(bstart, len(src)):
+                  ch = src[idx]
+                  if ch == "{":
+                      depth += 1
+                  elif ch == "}":
+                      depth -= 1
+                      if depth == 0:
+                          end = idx + 1
+                          break
+              assert end != -1, f"Kurung tutup tidak ditemukan: {label}"
+              return src[:m.start()] + new_body + src[end:]
+
           op = scripts / "OptionScr.cs"
           op_raw = op.read_text(encoding="utf-8", errors="replace")
           new_op_size = (
               'w = 240 * AvMain.hd;\n'
-              '\t\t\th = 220 * AvMain.hd;\n'
+              '\t\t\th = 204 * AvMain.hd;\n'
               '\t\t\tx = (Canvas.w - w) / 2;\n'
               '\t\t\ty = (Canvas.hCan - h) / 2;\n'
-              '\t\t\thCell = h / 5;\n'
+              '\t\t\thCell = 34 * AvMain.hd;\n'
               '\t\t\tfor (int i = 0; i < 5; i++)\n'
               '\t\t\t{\n'
               '\t\t\t\tisPaint[i] = true;\n'
@@ -1476,13 +1506,72 @@ jobs:
               count=1,
           )
           assert nop1 == 1, "OptionScr.cs initSize() tidak cocok"
-          op_raw, nop2 = re.subn(
-              r'(public\s+override\s+void\s+updateKey\s*\(\s*\)[\s\S]*?)for\s*\(\s*int\s+i\s*=\s*0;\s*i\s*<\s*3;\s*i\+\+\s*\)',
-              lambda m: m.group(1) + 'for (int i = 0; i < 4; i++)',
-              op_raw,
-              count=1,
+
+          new_op_uk = (
+              'public override void updateKey()\n'
+              '\t{\n'
+              '\t\tbase.updateKey();\n'
+              '\t\tif (!Main.isCompactDevice)\n'
+              '\t\t{\n'
+              '\t\t\treturn;\n'
+              '\t\t}\n'
+              '\t\tint lx = x + 100 * AvMain.hd;\n'
+              '\t\tint rx = x + w - 28 * AvMain.hd;\n'
+              '\t\tint hwHit = 20 * AvMain.hd;\n'
+              '\t\tint hhHit = hCell / 2;\n'
+              '\t\tif (Canvas.isPointerClick)\n'
+              '\t\t{\n'
+              '\t\t\tfor (int i = 0; i < 5; i++)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tint cy = y + (i + 1) * hCell;\n'
+              '\t\t\t\tif (Canvas.isPoint(lx - hwHit, cy - hhHit, hwHit * 2, hCell))\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisTranKey = true;\n'
+              '\t\t\t\t\tindexLeft = i;\n'
+              '\t\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t\telse if (Canvas.isPoint(rx - hwHit, cy - hhHit, hwHit * 2, hCell))\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisTranKey = true;\n'
+              '\t\t\t\t\tindexRight = i;\n'
+              '\t\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tif (!isTranKey)\n'
+              '\t\t{\n'
+              '\t\t\treturn;\n'
+              '\t\t}\n'
+              '\t\tif (Canvas.isPointerDown)\n'
+              '\t\t{\n'
+              '\t\t\tif (indexLeft != -1 && !Canvas.isPoint(lx - hwHit, y + (indexLeft + 1) * hCell - hhHit, hwHit * 2, hCell))\n'
+              '\t\t\t{\n'
+              '\t\t\t\tindexLeft = -1;\n'
+              '\t\t\t}\n'
+              '\t\t\telse if (indexRight != -1 && !Canvas.isPoint(rx - hwHit, y + (indexRight + 1) * hCell - hhHit, hwHit * 2, hCell))\n'
+              '\t\t\t{\n'
+              '\t\t\t\tindexRight = -1;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tif (Canvas.isPointerRelease)\n'
+              '\t\t{\n'
+              '\t\t\tCanvas.isPointerRelease = false;\n'
+              '\t\t\tisTranKey = false;\n'
+              '\t\t\tif (indexLeft != -1)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tsetMapFocus(-1, indexLeft);\n'
+              '\t\t\t\tindexLeft = -1;\n'
+              '\t\t\t}\n'
+              '\t\t\telse if (indexRight != -1)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tsetMapFocus(1, indexRight);\n'
+              '\t\t\t\tindexRight = -1;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t}'
           )
-          assert nop2 == 1, "OptionScr.cs updateKey() loop tidak cocok"
+          op_raw = __replace_method(op_raw, r'public\s+override\s+void\s+updateKey\s*\(\s*\)', new_op_uk, "OptionScr.updateKey")
+
           new_set_mf = (
               'private void setMapFocus(int dir, int i)\n'
               '\t{\n'
@@ -1491,46 +1580,39 @@ jobs:
               '\t\t\tvolume += dir * 10;\n'
               '\t\t\tif (volume < 0) volume = 0;\n'
               '\t\t\tif (volume > 100) volume = 100;\n'
-              '\t\t\tSoundManager.setVolume(volume / 100);\n'
+              '\t\t\tSoundManager.setVolume((float)volume / 100f);\n'
               '\t\t}\n'
               '\t\telse\n'
               '\t\t{\n'
-              '\t\t\tint m = (i == 3) ? 4 : i;\n'
-              '\t\t\tif (mapFocus[m] == 0)\n'
+              '\t\t\tmapFocus[i] = (mapFocus[i] == 0) ? 1 : 0;\n'
+              '\t\t\tif (i == 4)\n'
               '\t\t\t{\n'
-              '\t\t\t\tmapFocus[m] = 1;\n'
-              '\t\t\t}\n'
-              '\t\t\telse\n'
-              '\t\t\t{\n'
-              '\t\t\t\tmapFocus[m] = 0;\n'
-              '\t\t\t}\n'
-              '\t\t\tif (m == 4)\n'
-              '\t\t\t{\n'
-              '\t\t\t\tCanvas.paint.setLanguage();\n'
+              '\t\t\t\tCanvas.paint.initString(mapFocus[4]);\n'
               '\t\t\t\tcenter = new Command(T.complete, 0, this);\n'
+              '\t\t\t\tsave(volume);\n'
+              '\t\t\t}\n'
+              '\t\t\telse if (i == 3)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tsave(volume);\n'
               '\t\t\t}\n'
               '\t\t}\n'
-              '\t}\n\n\t'
+              '\t}'
           )
-          op_raw, nop3 = re.subn(
-              r'private\s+void\s+setMapFocus\s*\(\s*int\s+dir,\s*int\s+i\s*\)[\s\S]*?(?=public\s+override\s+void\s+update\s*\(\s*\))',
-              lambda m: new_set_mf,
-              op_raw,
-              count=1,
-          )
-          assert nop3 == 1, "OptionScr.cs setMapFocus() tidak cocok"
+          op_raw = __replace_method(op_raw, r'private\s+void\s+setMapFocus\s*\(\s*int\s+dir,\s*int\s+i\s*\)', new_set_mf, "OptionScr.setMapFocus")
+
           new_op_paint = (
               'int num = hCell;\n'
-              '\t\tfor (int i = 0; i < 4; i++)\n'
+              '\t\tint lx = 100 * AvMain.hd;\n'
+              '\t\tint rx = w - 28 * AvMain.hd;\n'
+              '\t\tfor (int i = 0; i < 5; i++)\n'
               '\t\t{\n'
-              '\t\t\tint m = (i == 3) ? 4 : i;\n'
-              '\t\t\tif (isPaint[m])\n'
+              '\t\t\tif (isPaint[i])\n'
               '\t\t\t{\n'
-              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexLeft == i) ? 1 : 0][2], 90 * AvMain.hd, num, 3);\n'
-              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexRight == i) ? 1 : 0][3], w - 30 * AvMain.hd, num, 3);\n'
-              '\t\t\t\tCanvas.normalFont.drawString(g, T.name[m][2], 10 * AvMain.hd, num - Canvas.normalFont.getHeight() / 2, 0);\n'
-              '\t\t\t\tstring valTxt = (i == 2) ? (volume + string.Empty) : T.name[m][mapFocus[m]];\n'
-              '\t\t\t\tCanvas.normalFont.drawString(g, valTxt, 90 * AvMain.hd + (w - 30 * AvMain.hd - 90 * AvMain.hd) / 2, num - Canvas.normalFont.getHeight() / 2, 2);\n'
+              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexLeft == i) ? 1 : 0][2], lx, num, 3);\n'
+              '\t\t\t\tg.drawImage(PaintPopup.imgMuiIOS[(indexRight == i) ? 1 : 0][3], rx, num, 3);\n'
+              '\t\t\t\tCanvas.normalFont.drawString(g, T.name[i][2], 12 * AvMain.hd, num - Canvas.normalFont.getHeight() / 2, 0);\n'
+              '\t\t\t\tstring valTxt = (i == 2) ? (volume + string.Empty) : T.name[i][mapFocus[i]];\n'
+              '\t\t\t\tCanvas.normalFont.drawString(g, valTxt, lx + (rx - lx) / 2, num - Canvas.normalFont.getHeight() / 2, 2);\n'
               '\t\t\t\tnum += hCell;\n'
               '\t\t\t}\n'
               '\t\t}\n'
@@ -1544,7 +1626,7 @@ jobs:
           )
           assert nop4 == 1, "OptionScr.cs paintMain() tidak cocok"
           op.write_text(op_raw, encoding="utf-8")
-          print("OK: OptionScr.cs baris Bahasa aktif (Indonesia <-> English)")
+          print("OK: OptionScr.cs 5 baris simetris (volume 0..100 step 10, Kontrol Panah/Analog, Bahasa)")
 
           # 18c. Perbaiki label bahasa di T.cs & cek konstruktor public T()
           t_check_path = scripts / "T.cs"
@@ -1607,6 +1689,578 @@ jobs:
               )
               mp_p.write_text(mp_raw, encoding="utf-8")
               print(f"OK: {mp_name} initString(1) & Vào bilingual")
+
+          # 18e. T.cs & TE.cs name[3] -> Kontrol: Panah / Analog <-> Controls: Arrows / Analog
+          t_p3 = scripts / "T.cs"
+          t_r3 = t_p3.read_text(encoding="utf-8", errors="replace")
+          t_r3, n_t3 = re.subn(
+              r'name\[3\]\s*=\s*new\s+string\[3\]\s*\{[^}]*\};',
+              'name[3] = new string[3] { "Panah", "Analog", "Kontrol" };',
+              t_r3,
+              count=1,
+          )
+          assert n_t3 == 1, "T.name[3] tidak cocok"
+          t_p3.write_text(t_r3, encoding="utf-8")
+
+          te_p3 = scripts / "TE.cs"
+          te_r3 = te_p3.read_text(encoding="utf-8", errors="replace")
+          te_r3, n_te3 = re.subn(
+              r'T\.name\[3\]\s*=\s*new\s+string\[3\]\s*\{[^}]*\};',
+              'T.name[3] = new string[3] { "Arrows", "Analog", "Controls" };',
+              te_r3,
+              count=1,
+          )
+          assert n_te3 == 1, "TE T.name[3] tidak cocok"
+          te_p3.write_text(te_r3, encoding="utf-8")
+          print("OK: T.name[3] & TE.name[3] -> Kontrol/Analog")
+
+          # 18f. LoginScr.cs: listStrNew bilingual mengikuti OptionScr.gI().mapFocus[4]
+          lg_p = scripts / "LoginScr.cs"
+          lg_r = lg_p.read_text(encoding="utf-8", errors="replace")
+          if 'refreshListStrNew()' not in lg_r:
+              lg_helper = (
+                  '\tprivate void refreshListStrNew()\n'
+                  '\t{\n'
+                  '\t\tbool isEn = (OptionScr.gI().mapFocus != null && OptionScr.gI().mapFocus.Length > 4 && OptionScr.gI().mapFocus[4] == 1);\n'
+                  '\t\tstring sNew = isEn ? "New Game" : "Main Baru";\n'
+                  '\t\tstring sCont = isEn ? "Continue" : "Lanjut Main";\n'
+                  '\t\tstring sSw = isEn ? "Switch Account" : "Ganti Akun";\n'
+                  '\t\tif (listStrNew != null && listStrNew.Length == 2)\n'
+                  '\t\t{\n'
+                  '\t\t\tlistStrNew[0] = sNew;\n'
+                  '\t\t\tlistStrNew[1] = sSw;\n'
+                  '\t\t}\n'
+                  '\t\telse if (listStrNew != null && listStrNew.Length >= 3)\n'
+                  '\t\t{\n'
+                  '\t\t\tstring u = (tfUser != null && !tfUser.getText().Equals(string.Empty)) ? (", " + tfUser.getText()) : string.Empty;\n'
+                  '\t\t\tlistStrNew[0] = sCont + u;\n'
+                  '\t\t\tlistStrNew[1] = sNew;\n'
+                  '\t\t\tlistStrNew[2] = sSw;\n'
+                  '\t\t}\n'
+                  '\t}\n\n'
+                  '\tprivate void paintNewGame(MyGraphics g)\n'
+                  '\t{\n'
+                  '\t\trefreshListStrNew();'
+              )
+              lg_r, n_lg = re.subn(
+                  r'private\s+void\s+paintNewGame\s*\(\s*MyGraphics\s+g\s*\)\s*\{',
+                  lambda m: lg_helper,
+                  lg_r,
+                  count=1,
+              )
+              assert n_lg == 1, "paintNewGame di LoginScr.cs tidak cocok"
+              lg_p.write_text(lg_r, encoding="utf-8")
+          print("OK: LoginScr.cs listStrNew bilingual (ID/EN)")
+
+          # 18g. HDPaint.cs & MediumPaint.cs: D-pad besar + sektor sudut (nol tumpang tindih)
+          hd_p = scripts / "HDPaint.cs"
+          hd_r = hd_p.read_text(encoding="utf-8", errors="replace")
+          new_hd_pka = (
+              'public void paintKeyArrow(MyGraphics g, int x, int y)\n'
+              '\t{\n'
+              '\t\tCanvas.resetTrans(g);\n'
+              '\t\tint off = 62;\n'
+              '\t\tint sz = 76;\n'
+              '\t\tint h = sz / 2;\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind1][2], x - off - h, y - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind0][3], x + off - h, y - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind3][0], x - h, y - off - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind2][1], x - h, y + off - h, sz, sz, 0);\n'
+              '\t}'
+          )
+          hd_r = __replace_method(hd_r, r'public\s+void\s+paintKeyArrow\s*\(\s*MyGraphics\s+g,\s*int\s+x,\s*int\s+y\s*\)', new_hd_pka, "HDPaint.paintKeyArrow")
+          new_hd_uka = (
+              'public int updateKeyArr(int x, int y)\n'
+              '\t{\n'
+              '\t\tif (Canvas.isPointerClick)\n'
+              '\t\t{\n'
+              '\t\t\tint dx = Canvas.px - x;\n'
+              '\t\t\tint dy = Canvas.py - y;\n'
+              '\t\t\tint d2 = dx * dx + dy * dy;\n'
+              '\t\t\tif (d2 >= 14 * 14 && d2 <= 115 * 115)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tisTranFish = true;\n'
+              '\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t\tind0 = (ind1 = (ind2 = (ind3 = 0)));\n'
+              '\t\t\t\tif (System.Math.Abs(dx) >= System.Math.Abs(dy))\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tif (dx > 0) ind0 = 1;\n'
+              '\t\t\t\t\telse ind1 = 1;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t\telse\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tif (dy > 0) ind2 = 1;\n'
+              '\t\t\t\t\telse ind3 = 1;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tif (isTranFish)\n'
+              '\t\t{\n'
+              '\t\t\tif (Canvas.isPointerDown)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tint dx = Canvas.px - x;\n'
+              '\t\t\t\tint dy = Canvas.py - y;\n'
+              '\t\t\t\tif (dx * dx + dy * dy > 135 * 135)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tind0 = (ind1 = (ind2 = (ind3 = 0)));\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t\tif (Canvas.isPointerRelease)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tCanvas.isPointerRelease = false;\n'
+              '\t\t\t\tisTranFish = false;\n'
+              '\t\t\t\tif (ind0 == 1) { ind0 = 0; return 3; }\n'
+              '\t\t\t\tif (ind1 == 1) { ind1 = 0; return 1; }\n'
+              '\t\t\t\tif (ind2 == 1) { ind2 = 0; return 4; }\n'
+              '\t\t\t\tif (ind3 == 1) { ind3 = 0; return 2; }\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\treturn -1;\n'
+              '\t}'
+          )
+          hd_r = __replace_method(hd_r, r'public\s+int\s+updateKeyArr\s*\(\s*int\s+x,\s*int\s+y\s*\)', new_hd_uka, "HDPaint.updateKeyArr")
+          hd_p.write_text(hd_r, encoding="utf-8")
+
+          md_p = scripts / "MediumPaint.cs"
+          md_r = md_p.read_text(encoding="utf-8", errors="replace")
+          new_md_pka = (
+              'public void paintKeyArrow(MyGraphics g, int x, int y)\n'
+              '\t{\n'
+              '\t\tCanvas.resetTrans(g);\n'
+              '\t\tint off = 31;\n'
+              '\t\tint sz = 38;\n'
+              '\t\tint h = sz / 2;\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind1 / 5][2], x - off - h, y - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind0 / 5][3], x + off - h, y - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind3 / 5][0], x - h, y - off - h, sz, sz, 0);\n'
+              '\t\tg.drawImageScale(PaintPopup.imgMuiIOS[ind2 / 5][1], x - h, y + off - h, sz, sz, 0);\n'
+              '\t}'
+          )
+          md_r = __replace_method(md_r, r'public\s+void\s+paintKeyArrow\s*\(\s*MyGraphics\s+g,\s*int\s+x,\s*int\s+y\s*\)', new_md_pka, "MediumPaint.paintKeyArrow")
+          new_md_uka = (
+              'public int updateKeyArr(int x, int y)\n'
+              '\t{\n'
+              '\t\tif (Canvas.isPointerClick)\n'
+              '\t\t{\n'
+              '\t\t\tint dx = Canvas.px - x;\n'
+              '\t\t\tint dy = Canvas.py - y;\n'
+              '\t\t\tint d2 = dx * dx + dy * dy;\n'
+              '\t\t\tif (d2 >= 7 * 7 && d2 <= 58 * 58)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tisTranFish = true;\n'
+              '\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t\tind0 = (ind1 = (ind2 = (ind3 = 0)));\n'
+              '\t\t\t\tif (System.Math.Abs(dx) >= System.Math.Abs(dy))\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tif (dx > 0) ind0 = 5;\n'
+              '\t\t\t\t\telse ind1 = 5;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t\telse\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tif (dy > 0) ind2 = 5;\n'
+              '\t\t\t\t\telse ind3 = 5;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tif (isTranFish)\n'
+              '\t\t{\n'
+              '\t\t\tif (Canvas.isPointerDown)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tint dx = Canvas.px - x;\n'
+              '\t\t\t\tint dy = Canvas.py - y;\n'
+              '\t\t\t\tif (dx * dx + dy * dy > 68 * 68)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tind0 = (ind1 = (ind2 = (ind3 = 0)));\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t\tif (Canvas.isPointerRelease)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tCanvas.isPointerRelease = false;\n'
+              '\t\t\t\tisTranFish = false;\n'
+              '\t\t\t\tif (ind0 >= 1) { ind0 = 0; return 3; }\n'
+              '\t\t\t\tif (ind1 >= 1) { ind1 = 0; return 1; }\n'
+              '\t\t\t\tif (ind2 >= 1) { ind2 = 0; return 4; }\n'
+              '\t\t\t\tif (ind3 >= 1) { ind3 = 0; return 2; }\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\treturn -1;\n'
+              '\t}'
+          )
+          md_r = __replace_method(md_r, r'public\s+int\s+updateKeyArr\s*\(\s*int\s+x,\s*int\s+y\s*\)', new_md_uka, "MediumPaint.updateKeyArr")
+          md_p.write_text(md_r, encoding="utf-8")
+
+          # 18h. FishingScr.cs: D-pad tetap di kiri bawah + panah arahan besar tepat di atas D-pad
+          fs_p = scripts / "FishingScr.cs"
+          fs_r = fs_p.read_text(encoding="utf-8", errors="replace")
+          new_fs_pos = (
+              'yKeyArr = Canvas.hCan - 56 * AvMain.hd;\n'
+              '\t\tif (yKeyArr < Canvas.hCan / 2)\n'
+              '\t\t{\n'
+              '\t\t\tyKeyArr = Canvas.hCan / 2;\n'
+              '\t\t}\n'
+              '\t\txKeyArr = 56 * AvMain.hd;'
+          )
+          fs_r, n_fsp = re.subn(
+              r'yKeyArr = Canvas\.h / 2;[\s\S]*?xKeyArr = \(Canvas\.w - LoadMap\.wMap \* 24\) / 2 \+ 50 \* AvMain\.hd;\s*\}',
+              lambda m: new_fs_pos,
+              fs_r,
+              count=1,
+          )
+          assert n_fsp == 1, "FishingScr.doSat yKeyArr/xKeyArr tidak cocok"
+          fs_r = fs_r.replace('xKeyArr = Canvas.w - xKeyArr;', 'xKeyArr = 56 * AvMain.hd;')
+
+          new_fs_pt = (
+              'private void paintTime(MyGraphics g)\n'
+              '\t{\n'
+              '\t\tCanvas.resetTrans(g);\n'
+              '\t\tif (imgArrow != null && index < imgArrow.Length && imgArrow[index] != null)\n'
+              '\t\t{\n'
+              '\t\t\tint box = 38 * AvMain.hd;\n'
+              '\t\t\tint sz = 32 * AvMain.hd;\n'
+              '\t\t\tint cx = xKeyArr;\n'
+              '\t\t\tint cy = yKeyArr - 76 * AvMain.hd;\n'
+              '\t\t\tint minCy = 48 * AvMain.hd + box / 2;\n'
+              '\t\t\tif (cy < minCy) cy = minCy;\n'
+              '\t\t\tg.setColor((Environment.TickCount - cTime > 50) ? 0x15B832 : 0xEE3B3B);\n'
+              '\t\t\tg.fillRect(cx - box / 2, cy - box / 2, box, box);\n'
+              '\t\t\tg.setColor(0xFFFFFF);\n'
+              '\t\t\tg.fillRect(cx - box / 2 + 2 * AvMain.hd, cy - box / 2 + 2 * AvMain.hd, box - 4 * AvMain.hd, box - 4 * AvMain.hd);\n'
+              '\t\t\tg.drawImageScale(imgArrow[index], cx - sz / 2, cy - sz / 2, sz, sz, 0);\n'
+              '\t\t}\n'
+              '\t}'
+          )
+          fs_r = __replace_method(fs_r, r'private\s+void\s+paintTime\s*\(\s*MyGraphics\s+g\s*\)', new_fs_pt, "FishingScr.paintTime")
+          fs_p.write_text(fs_r, encoding="utf-8")
+          print("OK: FishingScr + HDPaint + MediumPaint (D-pad bawah sektor sudut + panah arahan besar di atas)")
+
+          # 18i. VirtualAnalog.cs: collision peta asli, wall-slide, throttle doMove, auto-hide memancing
+          va_lines = [
+              "using System;",
+              "using UnityEngine;",
+              "",
+              "public class VirtualAnalog",
+              "{",
+              "    public static bool isDragging;",
+              "    private static float knobX;",
+              "    private static float knobY;",
+              "    private static float moveAccumX;",
+              "    private static float moveAccumY;",
+              "    private static int lastSendTick;",
+              "    private static int lastSentX = -9999;",
+              "    private static int lastSentY = -9999;",
+              "    private static Image imgBase;",
+              "    private static Image imgKnob;",
+              "",
+              "    private static Image makeCircle(int sz, Color32 fill, Color32 ring, float ringWidth)",
+              "    {",
+              "        Texture2D tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);",
+              "        float c = (sz - 1) * 0.5f;",
+              "        float maxR = sz * 0.5f - 1f;",
+              "        for (int y = 0; y < sz; y++)",
+              "        {",
+              "            for (int x = 0; x < sz; x++)",
+              "            {",
+              "                float dx = x - c;",
+              "                float dy = y - c;",
+              "                float d = Mathf.Sqrt(dx * dx + dy * dy);",
+              "                if (d > maxR) tex.SetPixel(x, y, new Color32(0, 0, 0, 0));",
+              "                else if (d >= maxR - ringWidth) tex.SetPixel(x, y, ring);",
+              "                else tex.SetPixel(x, y, fill);",
+              "            }",
+              "        }",
+              "        tex.Apply();",
+              "        Image img = new Image();",
+              "        img.texture = tex;",
+              "        img.w = sz;",
+              "        img.h = sz;",
+              "        return img;",
+              "    }",
+              "",
+              "    private static void ensureSprites()",
+              "    {",
+              "        if (imgBase == null)",
+              "            imgBase = makeCircle(128, new Color32(0, 0, 0, 75), new Color32(255, 255, 255, 130), 5f);",
+              "        if (imgKnob == null)",
+              "            imgKnob = makeCircle(64, new Color32(255, 255, 255, 195), new Color32(220, 235, 255, 230), 3f);",
+              "    }",
+              "",
+              "    public static bool isEnabled()",
+              "    {",
+              "        if (OptionScr.instance == null || OptionScr.instance.mapFocus == null || OptionScr.instance.mapFocus.Length <= 3)",
+              "            return false;",
+              "        return OptionScr.instance.mapFocus[3] == 1;",
+              "    }",
+              "",
+              "    public static bool shouldShow()",
+              "    {",
+              "        if (!isEnabled()) return false;",
+              "        if (FishingScr.me != null && Canvas.currentMyScreen == FishingScr.me) return false;",
+              "        if (!Canvas.isPaintIconVir()) return false;",
+              "        if (ChatTextField.isShow || ipKeyboard.tk != null || TouchScreenKeyboard.visible) return false;",
+              "        if (Canvas.currentMyScreen != MapScr.instance && Canvas.currentMyScreen != HouseScr.me && Canvas.currentMyScreen != FarmScr.instance)",
+              "            return false;",
+              "        if (GameMidlet.avatar == null || GameMidlet.avatar.action == 14) return false;",
+              "        return true;",
+              "    }",
+              "",
+              "    private static void getBase(out float bx, out float by, out float r)",
+              "    {",
+              "        r = 36f * AvMain.hd;",
+              "        bx = 52f * AvMain.hd;",
+              "        by = Canvas.hCan - 50f * AvMain.hd;",
+              "    }",
+              "",
+              "    private static void resetDrag()",
+              "    {",
+              "        isDragging = false;",
+              "        knobX = 0f;",
+              "        knobY = 0f;",
+              "        moveAccumX = 0f;",
+              "        moveAccumY = 0f;",
+              "    }",
+              "",
+              "    private static bool canWalk(Avatar av, int dx, int dy)",
+              "    {",
+              "        if (dx == 0 && dy == 0) return false;",
+              "        if (LoadMap.w <= 0 || LoadMap.wMap <= 0 || LoadMap.Hmap <= 0 || LoadMap.type == null) return false;",
+              "        int nx = av.x + dx;",
+              "        int ny = av.y + dy;",
+              "        int maxW = LoadMap.wMap * LoadMap.w - 12;",
+              "        int maxH = LoadMap.Hmap * LoadMap.w - 12;",
+              "        if (nx < 12 || ny < 12 || nx >= maxW || ny >= maxH) return false;",
+              "        int idx = (ny / LoadMap.w) * LoadMap.wMap + (nx / LoadMap.w);",
+              "        if (idx < 0 || idx >= LoadMap.type.Length) return false;",
+              "        if (av.detectCollisionMap(dx, dy)) return false;",
+              "        return true;",
+              "    }",
+              "",
+              "    private static void sendMove(Avatar av, bool force)",
+              "    {",
+              "        if (MapScr.instance == null || Canvas.currentDialog != null) return;",
+              "        if (av.x == lastSentX && av.y == lastSentY) return;",
+              "        int now = Environment.TickCount;",
+              "        if (force || now - lastSendTick >= 200)",
+              "        {",
+              "            MapScr.gI().doMove(av.x, av.y, av.direct);",
+              "            lastSendTick = now;",
+              "            lastSentX = av.x;",
+              "            lastSentY = av.y;",
+              "        }",
+              "    }",
+              "",
+              "    public static void update()",
+              "    {",
+              "        if (!shouldShow())",
+              "        {",
+              "            resetDrag();",
+              "            return;",
+              "        }",
+              "        float bx, by, r;",
+              "        getBase(out bx, out by, out r);",
+              "        float px = Canvas.px;",
+              "        float py = Canvas.py;",
+              "        if (Canvas.isPointerDown)",
+              "        {",
+              "            float dx = px - bx;",
+              "            float dy = py - by;",
+              "            float dist = Mathf.Sqrt(dx * dx + dy * dy);",
+              "            if (!isDragging && dist <= r * 1.28f)",
+              "            {",
+              "                isDragging = true;",
+              "                LoadMap.nPath = 0;",
+              "            }",
+              "            if (isDragging)",
+              "            {",
+              "                Canvas.isPointerClick = false;",
+              "                LoadMap.nPath = 0;",
+              "                float maxD = r * 0.65f;",
+              "                if (dist > maxD && dist > 0.001f)",
+              "                {",
+              "                    dx = dx / dist * maxD;",
+              "                    dy = dy / dist * maxD;",
+              "                }",
+              "                knobX = dx;",
+              "                knobY = dy;",
+              "                float normX = dx / maxD;",
+              "                float normY = dy / maxD;",
+              "                if (Mathf.Abs(normX) > 0.22f || Mathf.Abs(normY) > 0.22f)",
+              "                {",
+              "                    Avatar av = GameMidlet.avatar;",
+              "                    float spd = (av.v > 0) ? (float)av.v : 4f;",
+              "                    moveAccumX += normX * spd;",
+              "                    moveAccumY += normY * spd;",
+              "                    int sx = (int)moveAccumX;",
+              "                    int sy = (int)moveAccumY;",
+              "                    if (sx != 0 || sy != 0)",
+              "                    {",
+              "                        moveAccumX -= sx;",
+              "                        moveAccumY -= sy;",
+              "                        if (av.doJoin(sx, sy))",
+              "                        {",
+              "                            resetDrag();",
+              "                            return;",
+              "                        }",
+              "                        int mx = 0;",
+              "                        int my = 0;",
+              "                        if (canWalk(av, sx, sy)) { mx = sx; my = sy; }",
+              "                        else if (sx != 0 && canWalk(av, sx, 0)) { mx = sx; }",
+              "                        else if (sy != 0 && canWalk(av, 0, sy)) { my = sy; }",
+              "                        if (Mathf.Abs(normX) >= 0.15f)",
+              "                        {",
+              "                            av.direct = (sbyte)((normX >= 0f) ? Base.RIGHT : Base.LEFT);",
+              "                            av.dirFirst = av.direct;",
+              "                        }",
+              "                        if (mx != 0 || my != 0)",
+              "                        {",
+              "                            av.x += mx;",
+              "                            av.y += my;",
+              "                            av.xCur = av.x;",
+              "                            av.yCur = av.y;",
+              "                            av.task = 0;",
+              "                            av.action = 1;",
+              "                            sendMove(av, false);",
+              "                        }",
+              "                        else",
+              "                        {",
+              "                            if (av.action == 1) av.action = 0;",
+              "                        }",
+              "                    }",
+              "                }",
+              "            }",
+              "        }",
+              "        else",
+              "        {",
+              "            if (isDragging)",
+              "            {",
+              "                Canvas.isPointerRelease = false;",
+              "                Avatar av = GameMidlet.avatar;",
+              "                if (av != null)",
+              "                {",
+              "                    if (av.action == 1) av.action = 0;",
+              "                    sendMove(av, true);",
+              "                }",
+              "            }",
+              "            resetDrag();",
+              "        }",
+              "    }",
+              "",
+              "    public static void paint(MyGraphics g)",
+              "    {",
+              "        if (!shouldShow()) return;",
+              "        ensureSprites();",
+              "        Canvas.resetTrans(g);",
+              "        float bx, by, r;",
+              "        getBase(out bx, out by, out r);",
+              "        int bsz = (int)(r * 2f);",
+              "        int ksz = (int)(r * 0.90f);",
+              "        g.drawImageScale(imgBase, (int)(bx - r), (int)(by - r), bsz, bsz, 0);",
+              "        g.drawImageScale(imgKnob, (int)(bx + knobX - ksz * 0.5f), (int)(by + knobY - ksz * 0.5f), ksz, ksz, 0);",
+              "    }",
+              "}",
+          ]
+          (scripts / "VirtualAnalog.cs").write_text("\n".join(va_lines) + "\n", encoding="utf-8")
+
+          # 18j. CocoGuard.cs: watermark https://avatarcoco.my.id (gaya gift + obfusc XOR + FNV-1a + Android package check + heartbeat aman)
+          wm_text = "https://avatarcoco.my.id"
+          wm_key = 0x5A
+          enc = [ord(c) ^ ((wm_key + i * 7) & 0xFF) for i, c in enumerate(wm_text)]
+          fnv = 0x811C9DC5
+          for ch in wm_text:
+              fnv = ((fnv ^ ord(ch)) * 0x01000193) & 0xFFFFFFFF
+          enc_cs = ", ".join(str(b) for b in enc)
+          pkg_text = "com.avatarcoco.game"
+          pkg_enc = [ord(c) ^ ((0x33 + i * 5) & 0xFF) for i, c in enumerate(pkg_text)]
+          pkg_cs = ", ".join(str(b) for b in pkg_enc)
+          cg_lines = [
+              "using UnityEngine;",
+              "",
+              "public class CocoGuard",
+              "{",
+              f"    private static readonly byte[] _d = new byte[] {{ {enc_cs} }};",
+              f"    private static readonly byte[] _p = new byte[] {{ {pkg_cs} }};",
+              f"    private const uint _h = 0x{fnv:08X}u;",
+              "    private static string _cached;",
+              "    private static int _paintBeats;",
+              "    private static int _updateBeats;",
+              "",
+              "    private static string decode(byte[] arr, int k, int step)",
+              "    {",
+              "        char[] c = new char[arr.Length];",
+              "        for (int i = 0; i < arr.Length; i++)",
+              "            c[i] = (char)(arr[i] ^ ((k + i * step) & 0xFF));",
+              "        return new string(c);",
+              "    }",
+              "",
+              "    private static uint fnv1a(string s)",
+              "    {",
+              "        uint h = 0x811C9DC5u;",
+              "        for (int i = 0; i < s.Length; i++)",
+              "        {",
+              "            h ^= s[i];",
+              "            h *= 0x01000193u;",
+              "        }",
+              "        return h;",
+              "    }",
+              "",
+              "    public static string getText()",
+              "    {",
+              "        if (_cached == null)",
+              "        {",
+              f"            string s = decode(_d, {wm_key}, 7);",
+              "            if (fnv1a(s) != _h) Application.Quit();",
+              "#if !UNITY_EDITOR && UNITY_ANDROID",
+              "            if (!Application.identifier.Equals(decode(_p, 0x33, 5))) Application.Quit();",
+              "#endif",
+              "            _cached = s;",
+              "        }",
+              "        return _cached;",
+              "    }",
+              "",
+              "    public static void tickUpdate()",
+              "    {",
+              "        if (_updateBeats < 1000000) _updateBeats++;",
+              "        if (_updateBeats > 600 && _paintBeats < 1)",
+              "        {",
+              "            Application.Quit();",
+              "        }",
+              "    }",
+              "",
+              "    public static void paintWatermark(MyGraphics g)",
+              "    {",
+              "        if (_paintBeats < 1000000) _paintBeats++;",
+              "        string t = getText();",
+              "        FontX f = (Canvas.smallFontYellow != null) ? Canvas.smallFontYellow : Canvas.borderFont;",
+              "        if (f != null)",
+              "        {",
+              "            Canvas.resetTransNotZoom(g);",
+              "            f.drawString(g, t, Canvas.w / 2, 4 * AvMain.hd, 2);",
+              "        }",
+              "    }",
+              "}",
+          ]
+          (scripts / "CocoGuard.cs").write_text("\n".join(cg_lines) + "\n", encoding="utf-8")
+
+          # 18k. Kaitkan VirtualAnalog & CocoGuard ke Canvas.cs (tepat setelah resetTransNotZoom; keyboard tidak disentuh)
+          cv_p = scripts / "Canvas.cs"
+          cv_r = cv_p.read_text(encoding="utf-8", errors="replace")
+          if 'CocoGuard.tickUpdate();' not in cv_r:
+              cv_r, n_cvu = re.subn(
+                  r'(public\s+void\s+update\s*\(\s*\)\s*\{\s*try\s*\{)',
+                  r'\1\n\t\t\tCocoGuard.tickUpdate();\n\t\t\tVirtualAnalog.update();',
+                  cv_r,
+                  count=1,
+              )
+              assert n_cvu == 1, "Canvas.update() tidak cocok"
+          if 'CocoGuard.paintWatermark(g);' not in cv_r:
+              cv_r, n_cvp = re.subn(
+                  r'(resetTransNotZoom\(g\);\s*)(?=if \(isPaint18\))',
+                  r'\1VirtualAnalog.paint(g);\n\t\t\tCocoGuard.paintWatermark(g);\n\t\t\t',
+                  cv_r,
+                  count=1,
+              )
+              assert n_cvp == 1, "Canvas.onPaint() resetTransNotZoom(g) sebelum isPaint18 tidak cocok"
+          cv_p.write_text(cv_r, encoding="utf-8")
+          print("OK: VirtualAnalog.cs, CocoGuard.cs, dan hook Canvas.cs terpasang!")
 
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
