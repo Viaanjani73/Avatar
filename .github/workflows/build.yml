@@ -133,6 +133,17 @@ jobs:
               shutil.copy2(default_splash, branding_dir / "SplashBg.png")
               print("OK: Memakai Assets/Resources/Spash.png sebagai SplashBg.png")
 
+          # 2b. Siapkan Bg.jpg dari repo untuk SplashScr (tampil setelah animasi Unity selesai)
+          sp_dir = root / "Assets" / "Resources" / "sp"
+          sp_dir.mkdir(parents=True, exist_ok=True)
+          repo_bg = pathlib.Path("Bg.jpg")
+          if repo_bg.exists():
+              shutil.copy2(repo_bg, sp_dir / "Bg.jpg")
+              shutil.copy2(repo_bg, sp_dir / "2048x1536.png")
+              print("OK: Memakai Bg.jpg dari repo ke Assets/Resources/sp/")
+          else:
+              print("WARN: Bg.jpg tidak ditemukan di root repo")
+
           # 3. Editor Scripts
           ed_dir = root / "Assets" / "Editor"
           ed_dir.mkdir(parents=True, exist_ok=True)
@@ -234,8 +245,8 @@ jobs:
                           if (sp != null)
                           {
                               PlayerSettings.SplashScreen.show = true;
-                              PlayerSettings.SplashScreen.backgroundColor = new Color(0.18f, 0.56f, 0.85f, 1f);
-                              PlayerSettings.SplashScreen.background = sp;
+                              PlayerSettings.SplashScreen.backgroundColor = Color.black;
+                              PlayerSettings.SplashScreen.background = null;
                               PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Static;
                               PlayerSettings.SplashScreen.overlayOpacity = 0f;
                               PlayerSettings.SplashScreen.unityLogoStyle = PlayerSettings.SplashScreen.UnityLogoStyle.LightOnDark;
@@ -306,122 +317,7 @@ jobs:
           }
           #endif
           """).lstrip(), encoding="utf-8")
-
-          (ed_dir / "InjectAndroidResSplash.cs").write_text(textwrap.dedent("""
-          #if UNITY_EDITOR && UNITY_ANDROID
-          using System;
-          using System.IO;
-          using System.Xml;
-          using UnityEditor.Android;
-          using UnityEngine;
-
-          public class InjectAndroidResSplash : IPostGenerateGradleAndroidProject
-          {
-              public int callbackOrder => 999;
-
-              public void OnPostGenerateGradleAndroidProject(string path)
-              {
-                  try
-                  {
-                      string srcPng = Path.Combine(Application.dataPath, "Branding", "SplashBg.png");
-                      if (!File.Exists(srcPng))
-                      {
-                          Debug.LogWarning("[InjectAndroidResSplash] SplashBg.png tidak ditemukan: " + srcPng);
-                          return;
-                      }
-
-                      DirectoryInfo parent = Directory.GetParent(path);
-                      string launcherRes = (parent != null) ? Path.Combine(parent.FullName, "launcher", "src", "main", "res") : "";
-                      string unityRes = Path.Combine(path, "src", "main", "res");
-                      string targetRes = (!string.IsNullOrEmpty(launcherRes) && Directory.Exists(launcherRes)) ? launcherRes : unityRes;
-
-                      string nodpiDir = Path.Combine(targetRes, "drawable-nodpi");
-                      Directory.CreateDirectory(nodpiDir);
-                      File.Copy(srcPng, Path.Combine(nodpiDir, "splash_bg.png"), true);
-
-                      string drawableDir = Path.Combine(targetRes, "drawable");
-                      Directory.CreateDirectory(drawableDir);
-                      string xmlContent =
-                          "<?xml version=\\"1.0\\" encoding=\\"utf-8\\"?>\\n" +
-                          "<layer-list xmlns:android=\\"http://schemas.android.com/apk/res/android\\">\\n" +
-                          "    <item>\\n" +
-                          "        <bitmap\\n" +
-                          "            android:src=\\"@drawable/splash_bg\\"\\n" +
-                          "            android:gravity=\\"fill\\" />\\n" +
-                          "    </item>\\n" +
-                          "</layer-list>\\n";
-                      File.WriteAllText(Path.Combine(drawableDir, "launch_screen.xml"), xmlContent);
-
-                      PatchStylesDir(unityRes);
-                      if (!string.IsNullOrEmpty(launcherRes) && Directory.Exists(launcherRes))
-                      {
-                          PatchStylesDir(launcherRes);
-                      }
-
-                      Debug.Log("[InjectAndroidResSplash] Berhasil pasang res/drawable-nodpi/splash_bg.png ke " + targetRes);
-                  }
-                  catch (Exception ex)
-                  {
-                      Debug.LogWarning("[InjectAndroidResSplash] Gagal inject res splash: " + ex.Message);
-                  }
-              }
-
-              private void PatchStylesDir(string resRoot)
-              {
-                  if (!Directory.Exists(resRoot)) return;
-                  foreach (string file in Directory.GetFiles(resRoot, "styles.xml", SearchOption.AllDirectories))
-                  {
-                      try
-                      {
-                          XmlDocument doc = new XmlDocument();
-                          doc.Load(file);
-                          bool changed = false;
-                          XmlNodeList styles = doc.GetElementsByTagName("style");
-                          foreach (XmlNode node in styles)
-                          {
-                              XmlElement el = node as XmlElement;
-                              if (el == null) continue;
-                              string name = el.GetAttribute("name");
-                              if (name != "UnityThemeSelector" && name != "BaseUnityTheme") continue;
-
-                              XmlElement found = null;
-                              foreach (XmlNode child in el.ChildNodes)
-                              {
-                                  XmlElement item = child as XmlElement;
-                                  if (item != null && item.Name == "item" && item.GetAttribute("name") == "android:windowBackground")
-                                  {
-                                      found = item;
-                                      break;
-                                  }
-                              }
-                              if (found != null)
-                              {
-                                  found.InnerText = "@drawable/launch_screen";
-                              }
-                              else
-                              {
-                                  XmlElement newItem = doc.CreateElement("item");
-                                  newItem.SetAttribute("name", "android:windowBackground");
-                                  newItem.InnerText = "@drawable/launch_screen";
-                                  el.AppendChild(newItem);
-                              }
-                              changed = true;
-                          }
-                          if (changed)
-                          {
-                              doc.Save(file);
-                              Debug.Log("[InjectAndroidResSplash] styles.xml dipatch: " + file);
-                          }
-                      }
-                      catch (Exception ex)
-                      {
-                          Debug.LogWarning("[InjectAndroidResSplash] Skip styles.xml " + file + ": " + ex.Message);
-                      }
-                  }
-              }
-          }
-          #endif
-          """).lstrip(), encoding="utf-8")
+          # InjectAndroidResSplash dihapus (Unity splash hitam normal)
 
           # 4. RoundedUI.cs
           (scripts / "RoundedUI.cs").write_text(textwrap.dedent("""
@@ -931,26 +827,27 @@ jobs:
                   {
                       ChatTextField.gI().showTF(tk.text);
                   }
-                  if (tk.done)
+                  if (tk.status == TouchScreenKeyboard.Status.Done || tk.done)
+              {
+                  string __send = tk.text;
+                  IKbAction __act = act;
+                  act = null;
+                  tk.active = false;
+                  tk = null;
+                  if (ChatTextField.isShow) ChatTextField.isShow = false;
+                  if (__act != null && !string.IsNullOrEmpty(__send))
                   {
-                      if (act != null)
-                      {
-                          act.perform(tk.text);
-                          act = null;
-                          if (ChatTextField.isShow) ChatTextField.isShow = false;
-                      }
-                      tk.text = string.Empty;
-                      if (Screen.orientation == ScreenOrientation.Portrait)
-                      {
-                          isReset = true;
-                          tk.active = true;
-                          TouchScreenKeyboard.hideInput = true;
-                      }
-                      else
-                      {
-                          tk = null;
-                      }
+                      __act.perform(__send);
                   }
+                  return;
+              }
+              if (tk.status == TouchScreenKeyboard.Status.Canceled || tk.status == TouchScreenKeyboard.Status.LostFocus)
+              {
+                  act = null;
+                  tk = null;
+                  if (ChatTextField.isShow) ChatTextField.isShow = false;
+                  return;
+              }
                   if (tk != null && !tk.active && Screen.orientation == ScreenOrientation.Portrait)
                   {
                       isReset = false;
@@ -1016,7 +913,7 @@ jobs:
           assert ncp1 == 1, "countDown di ChatPopup.cs tidak cocok"
           cp_raw, ncp2 = re.subn(
               r'(if\s*\(\s*onMainMenu\.isOngame\s*\)\s*\{\s*yc\s*-=\s*20\s*\*\s*AvMain\.hd;\s*\})',
-              lambda m: m.group(1) + '\n\t\tif (hasTitle && Canvas.currentMyScreen != BoardScr.me)\n\t\t{\n\t\t\tyc -= 26;\n\t\t}',
+              lambda m: m.group(1) + '\n\t\tif (hasTitle && Canvas.currentMyScreen != BoardScr.me)\n\t\t{\n\t\t\tyc -= 16;\n\t\t}',
               cp_raw,
               count=1,
           )
@@ -1134,6 +1031,19 @@ jobs:
           )
           ms.write_text(ms_raw, encoding="utf-8")
           print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 26 + title di atas ekor)")
+
+          # 14b. SplashScr.cs (tampilkan Bg.jpg setelah animasi Unity hitam selesai)
+          sps = scripts / "SplashScr.cs"
+          sps_raw = sps.read_text(encoding="utf-8", errors="replace")
+          sps_raw, nsps = re.subn(
+              r\'imgLogo = Image\.createImagePNG\("sp/" \+ Screen\.width \+ "x" \+ Screen\.height\);\',
+              'imgLogo = Image.createImagePNG("sp/Bg");\n\t\t\tif (imgLogo == null) imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);',
+              sps_raw,
+              count=1,
+          )
+          assert nsps == 1, "Baris imgLogo di SplashScr.cs tidak cocok"
+          sps.write_text(sps_raw, encoding="utf-8")
+          print("OK: SplashScr.cs dipatch ke sp/Bg")
 
           # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
