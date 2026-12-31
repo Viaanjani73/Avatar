@@ -139,7 +139,6 @@ jobs:
           repo_bg = pathlib.Path("Bg.jpg")
           if repo_bg.exists():
               shutil.copy2(repo_bg, sp_dir / "Bg.jpg")
-              shutil.copy2(repo_bg, sp_dir / "2048x1536.png")
               print("OK: Memakai Bg.jpg dari repo ke Assets/Resources/sp/")
           else:
               print("WARN: Bg.jpg tidak ditemukan di root repo")
@@ -247,7 +246,7 @@ jobs:
                               PlayerSettings.SplashScreen.show = true;
                               PlayerSettings.SplashScreen.backgroundColor = Color.black;
                               PlayerSettings.SplashScreen.background = null;
-                              PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Static;
+                              PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Dolly;
                               PlayerSettings.SplashScreen.overlayOpacity = 0f;
                               PlayerSettings.SplashScreen.unityLogoStyle = PlayerSettings.SplashScreen.UnityLogoStyle.LightOnDark;
                               Debug.Log("[ForceAndroid64] Splash screen terpasang dari " + splashPath);
@@ -827,27 +826,33 @@ jobs:
                   {
                       ChatTextField.gI().showTF(tk.text);
                   }
-                  if (tk.status == TouchScreenKeyboard.Status.Done || tk.done)
-              {
-                  string __send = tk.text;
-                  IKbAction __act = act;
-                  act = null;
-                  tk.active = false;
-                  tk = null;
-                  if (ChatTextField.isShow) ChatTextField.isShow = false;
-                  if (__act != null && !string.IsNullOrEmpty(__send))
+                  string __txt = tk.text ?? string.Empty;
+                  bool __nl = (__txt.IndexOf('\\n') >= 0 || __txt.IndexOf('\\r') >= 0);
+                  if (tk.status == TouchScreenKeyboard.Status.Done || tk.done || __nl)
                   {
-                      __act.perform(__send);
+                      string __send = __txt.Replace("\\r", string.Empty).Replace("\\n", string.Empty);
+                      IKbAction __act = act;
+                      act = null;
+                      tk.active = false;
+                      tk = null;
+                      isInput = false;
+                      Canvas.isKeyBoard = false;
+                      if (ChatTextField.isShow) ChatTextField.isShow = false;
+                      if (__act != null && __send.Length > 0)
+                      {
+                          __act.perform(__send);
+                      }
+                      return;
                   }
-                  return;
-              }
-              if (tk.status == TouchScreenKeyboard.Status.Canceled || tk.status == TouchScreenKeyboard.Status.LostFocus)
-              {
-                  act = null;
-                  tk = null;
-                  if (ChatTextField.isShow) ChatTextField.isShow = false;
-                  return;
-              }
+                  if (tk.status == TouchScreenKeyboard.Status.Canceled || (tk.status == TouchScreenKeyboard.Status.LostFocus && !TouchScreenKeyboard.visible))
+                  {
+                      act = null;
+                      tk = null;
+                      isInput = false;
+                      Canvas.isKeyBoard = false;
+                      if (ChatTextField.isShow) ChatTextField.isShow = false;
+                      return;
+                  }
                   if (tk != null && !tk.active && Screen.orientation == ScreenOrientation.Portrait)
                   {
                       isReset = false;
@@ -1030,20 +1035,31 @@ jobs:
               'MessageScr.gI().addText(avatar.name, (text != null) ? text.Replace("\\n\\n...", string.Empty).TrimEnd() : string.Empty);',
           )
           ms.write_text(ms_raw, encoding="utf-8")
-          print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 26 + title di atas ekor)")
+          print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 16 + title di atas ekor)")
 
           # 14b. SplashScr.cs (tampilkan Bg.jpg setelah animasi Unity hitam selesai)
           sps = scripts / "SplashScr.cs"
           sps_raw = sps.read_text(encoding="utf-8", errors="replace")
-          sps_raw, nsps = re.subn(
-              r\'imgLogo = Image\.createImagePNG\("sp/" \+ Screen\.width \+ "x" \+ Screen\.height\);\',
-              'imgLogo = Image.createImagePNG("sp/Bg");\n\t\t\tif (imgLogo == null) imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);',
-              sps_raw,
-              count=1,
+          old_sp_line = 'imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);'
+          new_sp_line = (
+              'UnityEngine.Texture2D __bgTex = UnityEngine.Resources.Load<UnityEngine.Texture2D>("sp/Bg");\n'
+              '                        if (__bgTex != null)\n'
+              '                        {\n'
+              '                                imgLogo = new Image();\n'
+              '                                imgLogo.texture = __bgTex;\n'
+              '                                imgLogo.w = __bgTex.width;\n'
+              '                                imgLogo.h = __bgTex.height;\n'
+              '                        }\n'
+              '                        else\n'
+              '                        {\n'
+              '                                imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);\n'
+              '                        }'
           )
-          assert nsps == 1, "Baris imgLogo di SplashScr.cs tidak cocok"
+          assert old_sp_line in sps_raw, "Baris imgLogo di SplashScr.cs tidak cocok"
+          sps_raw = sps_raw.replace(old_sp_line, new_sp_line, 1)
+          sps_raw = sps_raw.replace('g.setColor(16777215);', 'g.setColor(0);', 1)
           sps.write_text(sps_raw, encoding="utf-8")
-          print("OK: SplashScr.cs dipatch ke sp/Bg")
+          print("OK: SplashScr.cs dipatch ke Resources.Load sp/Bg")
 
           # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
