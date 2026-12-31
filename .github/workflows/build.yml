@@ -26,12 +26,26 @@ jobs:
           echo "project_path=$PROJECT_PATH" >> $GITHUB_OUTPUT
           echo "Folder proyek ditemukan di: $PROJECT_PATH"
 
-      - name: Patch Avatar Coco 258 (HD, Server, Keyboard, Tema Terang, ARM64)
+      - name: Siapkan Release Keystore (jika Secrets tersedia)
+        id: ks
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "${{ github.workspace }}/avatarcoco.jks"
+            echo "has_ks=true" >> $GITHUB_OUTPUT
+            echo "OK: Menggunakan release keystore permanen."
+          else
+            echo "has_ks=false" >> $GITHUB_OUTPUT
+            echo "INFO: Keystore secrets belum diset, memakai debug key default."
+          fi
+
+      - name: Patch Avatar Coco 258 (Icon, Splash, Rounded UI, CustomTab, Chat Title, HD, Server, ARM64)
         env:
           PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
         run: |
           python3 - << 'PY'
-          import os, pathlib, re, textwrap
+          import os, pathlib, re, shutil, textwrap
 
           root = pathlib.Path(os.environ["PROJECT_PATH"])
           scripts = root / "Assets" / "Scripts" / "Assembly-CSharp"
@@ -105,9 +119,21 @@ jobs:
               out = fixed
 
           ps.write_text(nl.join(out) + nl, encoding="utf-8")
-          print("OK: ProjectSettings.asset dipatch (Avatar Coco 258 / com.avatarcoco.game)")
+          print("OK: ProjectSettings.asset dipatch")
 
-          # 2. Editor Scripts: ForceAndroid64.cs & ForceHDTextures.cs
+          # 2. Siapkan gambar Splash Branding
+          branding_dir = root / "Assets" / "Branding"
+          branding_dir.mkdir(parents=True, exist_ok=True)
+          custom_splash = pathlib.Path("splash.png")
+          default_splash = root / "Assets" / "Resources" / "Spash.png"
+          if custom_splash.exists():
+              shutil.copy2(custom_splash, branding_dir / "SplashBg.png")
+              print("OK: Memakai custom splash.png dari repo")
+          elif default_splash.exists():
+              shutil.copy2(default_splash, branding_dir / "SplashBg.png")
+              print("OK: Memakai Assets/Resources/Spash.png sebagai SplashBg.png")
+
+          # 3. Editor Scripts: ForceAndroid64.cs, ForceHDTextures.cs, ForceBranding.cs
           ed_dir = root / "Assets" / "Editor"
           ed_dir.mkdir(parents=True, exist_ok=True)
 
@@ -122,12 +148,18 @@ jobs:
           public class ForceAndroid64 : IPreprocessBuildWithReport
           {
               public int callbackOrder => -1000;
-              static ForceAndroid64() { Apply(); }
+              static ForceAndroid64() { ApplyCore(); }
+
               public void OnPreprocessBuild(BuildReport report)
               {
-                  if (report.summary.platform == BuildTarget.Android) Apply();
+                  if (report.summary.platform == BuildTarget.Android)
+                  {
+                      ApplyCore();
+                      ApplyIconAndSplash();
+                  }
               }
-              private static void Apply()
+
+              private static void ApplyCore()
               {
                   PlayerSettings.productName = "Avatar Coco 258";
                   PlayerSettings.SetApplicationIdentifier(BuildTargetGroup.Android, "com.avatarcoco.game");
@@ -140,7 +172,56 @@ jobs:
                   PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
                   QualitySettings.globalTextureMipmapLimit = 0;
                   QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
-                  Debug.Log("[ForceAndroid64] " + PlayerSettings.productName + " | " + PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android));
+              }
+
+              private static void ApplyIconAndSplash()
+              {
+                  try
+                  {
+                      string iconPath = "Assets/Resources/144-1.png";
+                      AssetDatabase.ImportAsset(iconPath, ImportAssetOptions.ForceUpdate);
+                      Texture2D iconTex = AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
+                      if (iconTex != null)
+                      {
+                          PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Unknown, new Texture2D[] { iconTex });
+                          int[] sizes = PlayerSettings.GetIconSizesForTargetGroup(BuildTargetGroup.Android);
+                          if (sizes != null && sizes.Length > 0)
+                          {
+                              Texture2D[] icons = new Texture2D[sizes.Length];
+                              for (int i = 0; i < icons.Length; i++) icons[i] = iconTex;
+                              PlayerSettings.SetIconsForTargetGroup(BuildTargetGroup.Android, icons);
+                          }
+                          Debug.Log("[ForceAndroid64] Icon terpasang dari " + iconPath);
+                      }
+                  }
+                  catch (System.Exception ex)
+                  {
+                      Debug.LogWarning("[ForceAndroid64] Gagal pasang icon: " + ex.Message);
+                  }
+
+                  try
+                  {
+                      string splashPath = "Assets/Branding/SplashBg.png";
+                      if (System.IO.File.Exists(splashPath))
+                      {
+                          AssetDatabase.ImportAsset(splashPath, ImportAssetOptions.ForceUpdate);
+                          Sprite sp = AssetDatabase.LoadAssetAtPath<Sprite>(splashPath);
+                          if (sp != null)
+                          {
+                              PlayerSettings.SplashScreen.show = true;
+                              PlayerSettings.SplashScreen.backgroundColor = new Color(0.18f, 0.56f, 0.85f, 1f);
+                              PlayerSettings.SplashScreen.background = sp;
+                              PlayerSettings.SplashScreen.animationMode = PlayerSettings.SplashScreen.AnimationMode.Static;
+                              PlayerSettings.SplashScreen.overlayOpacity = 0f;
+                              PlayerSettings.SplashScreen.unityLogoStyle = PlayerSettings.SplashScreen.UnityLogoStyle.LightOnDark;
+                              Debug.Log("[ForceAndroid64] Splash screen terpasang dari " + splashPath);
+                          }
+                      }
+                  }
+                  catch (System.Exception ex)
+                  {
+                      Debug.LogWarning("[ForceAndroid64] Gagal pasang splash: " + ex.Message);
+                  }
               }
           }
           #endif
@@ -177,9 +258,195 @@ jobs:
           }
           #endif
           """).lstrip(), encoding="utf-8")
-          print("OK: ForceAndroid64.cs & ForceHDTextures.cs dibuat")
 
-          # 3. Stub iOSPlugins.cs (wajib untuk IL2CPP ARM64)
+          (ed_dir / "ForceBranding.cs").write_text(textwrap.dedent("""
+          #if UNITY_EDITOR
+          using UnityEditor;
+          using UnityEngine;
+
+          public class ForceBranding : AssetPostprocessor
+          {
+              void OnPreprocessTexture()
+              {
+                  if (!assetPath.StartsWith("Assets/Branding/")) return;
+                  TextureImporter importer = (TextureImporter)assetImporter;
+                  importer.textureType = TextureImporterType.Sprite;
+                  importer.spriteImportMode = SpriteImportMode.Single;
+                  importer.mipmapEnabled = false;
+                  importer.alphaIsTransparency = true;
+                  importer.maxTextureSize = 2048;
+                  importer.textureCompression = TextureImporterCompression.Uncompressed;
+                  importer.compressionQuality = 100;
+              }
+          }
+          #endif
+          """).lstrip(), encoding="utf-8")
+          print("OK: Editor scripts dibuat")
+
+          # 4. RoundedUI.cs (9-slice sudut membulat anti-aliased cream/brown & gold button)
+          (scripts / "RoundedUI.cs").write_text(textwrap.dedent("""
+          using UnityEngine;
+
+          public static class RoundedUI
+          {
+              private class CornerSet
+              {
+                  public int r;
+                  public int bw;
+                  public int ih;
+                  public int fillRgb;
+                  public int borderRgb;
+                  public Image tl;
+                  public Image tr;
+                  public Image bl;
+                  public Image br;
+              }
+
+              private static CornerSet creamPopup;
+              private static CornerSet goldBtn;
+
+              private static Color32 HexColor(int rgb, byte a)
+              {
+                  return new Color32((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF), a);
+              }
+
+              private static Color32 LerpC(Color32 a, Color32 b, float t)
+              {
+                  return new Color32(
+                      (byte)Mathf.RoundToInt(Mathf.Lerp(a.r, b.r, t)),
+                      (byte)Mathf.RoundToInt(Mathf.Lerp(a.g, b.g, t)),
+                      (byte)Mathf.RoundToInt(Mathf.Lerp(a.b, b.b, t)),
+                      255
+                  );
+              }
+
+              private static Image MakeImg(Texture2D tex, int size)
+              {
+                  tex.wrapMode = TextureWrapMode.Clamp;
+                  tex.filterMode = FilterMode.Bilinear;
+                  tex.Apply(false, false);
+                  Image img = new Image();
+                  img.texture = tex;
+                  img.w = size;
+                  img.h = size;
+                  return img;
+              }
+
+              private static CornerSet BuildCorners(int r, int bw, int ih, int fillRgb, int borderRgb, int innerRgb)
+              {
+                  CornerSet cs = new CornerSet();
+                  cs.r = r;
+                  cs.bw = bw;
+                  cs.ih = ih;
+                  cs.fillRgb = fillRgb;
+                  cs.borderRgb = borderRgb;
+
+                  Texture2D tTL = new Texture2D(r, r, TextureFormat.RGBA32, false);
+                  Texture2D tTR = new Texture2D(r, r, TextureFormat.RGBA32, false);
+                  Texture2D tBL = new Texture2D(r, r, TextureFormat.RGBA32, false);
+                  Texture2D tBR = new Texture2D(r, r, TextureFormat.RGBA32, false);
+
+                  Color32 cFill = HexColor(fillRgb, 255);
+                  Color32 cBorder = HexColor(borderRgb, 255);
+                  Color32 cInner = HexColor(innerRgb, 255);
+
+                  for (int py = 0; py < r; py++)
+                  {
+                      for (int px = 0; px < r; px++)
+                      {
+                          float dx = (px + 0.5f) - r;
+                          float dy = (py + 0.5f) - r;
+                          float d = Mathf.Sqrt(dx * dx + dy * dy);
+                          float outerA = Mathf.Clamp01(r - d + 0.5f);
+                          float tInner = (ih > 0) ? Mathf.Clamp01(d - (r - bw - ih) + 0.5f) : 0f;
+                          float tBorder = Mathf.Clamp01(d - (r - bw) + 0.5f);
+
+                          Color32 col = LerpC(cFill, cInner, tInner);
+                          col = LerpC(col, cBorder, tBorder);
+                          col.a = (byte)Mathf.RoundToInt(outerA * 255f);
+
+                          tTL.SetPixel(px, r - 1 - py, col);
+                          tTR.SetPixel(r - 1 - px, r - 1 - py, col);
+                          tBL.SetPixel(px, py, col);
+                          tBR.SetPixel(r - 1 - px, py, col);
+                      }
+                  }
+
+                  cs.tl = MakeImg(tTL, r);
+                  cs.tr = MakeImg(tTR, r);
+                  cs.bl = MakeImg(tBL, r);
+                  cs.br = MakeImg(tBR, r);
+                  return cs;
+              }
+
+              private static void DrawBox(MyGraphics g, int x, int y, int w, int h, CornerSet cs, int innerRgb)
+              {
+                  if (w <= 0 || h <= 0) return;
+                  int r = cs.r;
+                  int bw = cs.bw;
+                  int ih = cs.ih;
+
+                  if (w < r * 2 || h < r * 2)
+                  {
+                      g.setColor(cs.borderRgb);
+                      g.fillRect(x, y, w, h);
+                      if (w > 4 && h > 4)
+                      {
+                          g.setColor(cs.fillRgb);
+                          g.fillRect(x + 2, y + 2, w - 4, h - 4);
+                      }
+                      return;
+                  }
+
+                  g.drawImage(cs.tl, x, y, 0);
+                  g.drawImage(cs.tr, x + w - r, y, 0);
+                  g.drawImage(cs.bl, x, y + h - r, 0);
+                  g.drawImage(cs.br, x + w - r, y + h - r, 0);
+
+                  g.setColor(cs.borderRgb);
+                  g.fillRect(x + r, y, w - 2 * r, bw);
+                  g.fillRect(x + r, y + h - bw, w - 2 * r, bw);
+                  g.fillRect(x, y + r, bw, h - 2 * r);
+                  g.fillRect(x + w - bw, y + r, bw, h - 2 * r);
+
+                  if (ih > 0)
+                  {
+                      g.setColor(innerRgb);
+                      g.fillRect(x + r, y + bw, w - 2 * r, ih);
+                      g.fillRect(x + r, y + h - bw - ih, w - 2 * r, ih);
+                      g.fillRect(x + bw, y + r, ih, h - 2 * r);
+                      g.fillRect(x + w - bw - ih, y + r, ih, h - 2 * r);
+                  }
+
+                  int off = bw + ih;
+                  g.setColor(cs.fillRgb);
+                  g.fillRect(x + off, y + r, w - 2 * off, h - 2 * r);
+                  g.fillRect(x + r, y + off, w - 2 * r, r - off);
+                  g.fillRect(x + r, y + h - r, w - 2 * r, r - off);
+              }
+
+              public static void DrawCreamPopup(MyGraphics g, int x, int y, int w, int h)
+              {
+                  if (creamPopup == null)
+                  {
+                      creamPopup = BuildCorners(18, 3, 2, 16774870, 10245154, 16777215);
+                  }
+                  DrawBox(g, x, y, w, h, creamPopup, 16777215);
+              }
+
+              public static void DrawGoldButton(MyGraphics g, int x, int y, int w, int h)
+              {
+                  if (goldBtn == null)
+                  {
+                      goldBtn = BuildCorners(10, 2, 0, 16769420, 13080654, 16769420);
+                  }
+                  DrawBox(g, x, y, w, h, goldBtn, 16769420);
+              }
+          }
+          """).lstrip(), encoding="utf-8")
+          print("OK: RoundedUI.cs dibuat")
+
+          # 5. Stub iOSPlugins.cs (IL2CPP ARM64)
           (scripts / "iOSPlugins.cs").write_text(textwrap.dedent("""
           using System.Runtime.InteropServices;
           using UnityEngine;
@@ -231,7 +498,7 @@ jobs:
           """).lstrip(), encoding="utf-8")
           print("OK: iOSPlugins.cs dipatch")
 
-          # 4. Patch ScaleGUI.cs (targetHeight = 540f)
+          # 6. Patch ScaleGUI.cs (targetHeight = 540f)
           (scripts / "ScaleGUI.cs").write_text(textwrap.dedent("""
           using System.Collections.Generic;
           using UnityEngine;
@@ -295,9 +562,9 @@ jobs:
               public static float scaleY(float y) { return (!scaleScreen) ? y : (y * HEIGHT / (float)Screen.height); }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: ScaleGUI.cs dipatch (540f)")
+          print("OK: ScaleGUI.cs dipatch")
 
-          # 5. Patch GameMidlet.cs (1 server 195.63.225.58:25361 & hapus linkGetHost)
+          # 7. Patch GameMidlet.cs (1 server 195.63.225.58:25361)
           gm = scripts / "GameMidlet.cs"
           gm_raw = gm.read_text(encoding="utf-8", errors="replace")
           gm_reps = [
@@ -315,12 +582,12 @@ jobs:
               (r'linkGetHost\[1\]\s*=\s*new\s+string\[\d+\]\s*\{[^}]*\};', 'linkGetHost[1] = new string[1] { "" };'),
           ]
           for pat, rep in gm_reps:
-              gm_raw, cnt = re.subn(pat, rep, gm_raw, count=1)
+              gm_raw, cnt = re.subn(pat, lambda m, r=rep: r, gm_raw, count=1)
               assert cnt == 1, f"GameMidlet.cs tidak cocok: {pat}"
           gm.write_text(gm_raw, encoding="utf-8")
-          print("OK: GameMidlet.cs dipatch (195.63.225.58:25361)")
+          print("OK: GameMidlet.cs dipatch")
 
-          # 6. Patch T.cs (1 server: Xứ Sở Diệu Kỳ > Thành Phố Hoàn Mỹ)
+          # 8. Patch T.cs
           tcs = scripts / "T.cs"
           t_raw = tcs.read_text(encoding="utf-8", errors="replace")
           new_get_sv = (
@@ -338,7 +605,7 @@ jobs:
           )
           t_raw, nt = re.subn(
               r'public\s+static\s+string\[\]\[\]\[\]\s+getNameServer\s*\(\s*\)[\s\S]*?return\s+array;\s*\}',
-              new_get_sv,
+              lambda m: new_get_sv,
               t_raw,
               count=1,
           )
@@ -348,24 +615,30 @@ jobs:
               'connectFail = "Kết nối thất bại. Vui lòng thử lại.";',
           )
           tcs.write_text(t_raw, encoding="utf-8")
-          print("OK: T.cs dipatch (1 server)")
+          print("OK: T.cs dipatch")
 
-          # 7. Matikan update server di ServerListScr.cs & LoginScr.cs
+          # 9. Matikan update server + Rounded highlight di ServerListScr.cs & LoginScr.cs
           sl = scripts / "ServerListScr.cs"
           sl_raw = sl.read_text(encoding="utf-8", errors="replace")
           sl_raw = re.sub(r'GameMidlet\.flatForm\("http://wap\.teamobi\.com\?info=checkupdate[^;]*;', '/* checkupdate disabled */;', sl_raw)
           sl_raw = re.sub(r'Net\.connectHTTP\(GameMidlet\.linkGetHost\[[^\]]*\]\[[^\]]*\],\s*this\);', '/* server list update disabled */;', sl_raw)
           sl_raw = sl_raw.replace('GameMidlet.IP = array;', '/* IP locked */')
           sl_raw = sl_raw.replace('GameMidlet.PORT = array2;', '/* PORT locked */')
+          sl_raw, _ = re.subn(
+              r'g\.setColor\(16777215\);\s*g\.fillRect\(12 \* AvMain\.hd, selected \* MyScreen\.hText, w - 24 \* AvMain\.hd, MyScreen\.hText\);',
+              lambda m: 'RoundedUI.DrawGoldButton(g, 12 * AvMain.hd, selected * MyScreen.hText + 2, w - 24 * AvMain.hd, MyScreen.hText - 4);',
+              sl_raw,
+              count=1,
+          )
           sl.write_text(sl_raw, encoding="utf-8")
 
           lg = scripts / "LoginScr.cs"
           lg_raw = lg.read_text(encoding="utf-8", errors="replace")
           lg_raw = re.sub(r'GameMidlet\.flatForm\("http://wap\.teamobi\.com\?info=checkupdate[^;]*;', '/* checkupdate disabled */;', lg_raw)
           lg.write_text(lg_raw, encoding="utf-8")
-          print("OK: Update server dimatikan (ServerListScr.cs & LoginScr.cs)")
+          print("OK: ServerListScr.cs & LoginScr.cs dipatch")
 
-          # 8. Fix keyboard raksasa di ipKeyboard.cs (paksa hideInput = true)
+          # 10. ipKeyboard.cs (paksa hideInput = true)
           (scripts / "ipKeyboard.cs").write_text(textwrap.dedent("""
           using UnityEngine;
 
@@ -434,92 +707,176 @@ jobs:
               }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: ipKeyboard.cs dipatch (hideInput = true)")
+          print("OK: ipKeyboard.cs dipatch")
 
-          # 9. Patch ChatTextField.cs (kolom chat otomatis naik di atas keyboard)
+          # 11. ChatTextField.cs (naik otomatis di atas keyboard)
           ctf = scripts / "ChatTextField.cs"
           ctf_raw = ctf.read_text(encoding="utf-8", errors="replace")
           ctf_raw, nc1 = re.subn(
               r'(private\s+int\s+chatButtonLight;)',
-              r'\1\n\tprivate int __lastKbHc = -1;',
+              lambda m: m.group(1) + '\n\tprivate int __lastKbHc = -1;',
               ctf_raw,
               count=1,
           )
           assert nc1 == 1, "chatButtonLight di ChatTextField.cs tidak cocok"
+          ctf_inject = (
+              '\n\t\tif (TouchScreenKeyboard.visible)'
+              '\n\t\t{'
+              '\n\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;'
+              '\n\t\t\tfloat __kbH = TouchScreenKeyboard.area.height / __sf;'
+              '\n\t\t\tif (__kbH < 10f) __kbH = (Screen.orientation != ScreenOrientation.Portrait) ? (ScaleGUI.HEIGHT * 0.50f) : (ScaleGUI.HEIGHT * 0.36f);'
+              '\n\t\t\tint __top = (int)(ScaleGUI.HEIGHT - __kbH);'
+              '\n\t\t\tif (__top < (int)(ScaleGUI.HEIGHT * 0.25f)) __top = (int)(ScaleGUI.HEIGHT * 0.25f);'
+              '\n\t\t\tif (__top > (int)(ScaleGUI.HEIGHT * 0.72f)) __top = (int)(ScaleGUI.HEIGHT * 0.72f);'
+              '\n\t\t\tif (__top != __lastKbHc) { __lastKbHc = __top; init(__top); }'
+              '\n\t\t}'
+              '\n\t\telse if (__lastKbHc != (int)ScaleGUI.HEIGHT)'
+              '\n\t\t{'
+              '\n\t\t\t__lastKbHc = (int)ScaleGUI.HEIGHT;'
+              '\n\t\t\tinit((int)ScaleGUI.HEIGHT);'
+              '\n\t\t}'
+          )
           ctf_raw, nc2 = re.subn(
               r'(TField\.currentTField\s*=\s*tfChat;)',
-              r'\1\n'
-              '\t\tif (TouchScreenKeyboard.visible)\n'
-              '\t\t{\n'
-              '\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;\n'
-              '\t\t\tfloat __kbH = TouchScreenKeyboard.area.height / __sf;\n'
-              '\t\t\tif (__kbH < 10f) __kbH = (Screen.orientation != ScreenOrientation.Portrait) ? (ScaleGUI.HEIGHT * 0.50f) : (ScaleGUI.HEIGHT * 0.36f);\n'
-              '\t\t\tint __top = (int)(ScaleGUI.HEIGHT - __kbH);\n'
-              '\t\t\tif (__top < (int)(ScaleGUI.HEIGHT * 0.25f)) __top = (int)(ScaleGUI.HEIGHT * 0.25f);\n'
-              '\t\t\tif (__top > (int)(ScaleGUI.HEIGHT * 0.72f)) __top = (int)(ScaleGUI.HEIGHT * 0.72f);\n'
-              '\t\t\tif (__top != __lastKbHc) { __lastKbHc = __top; init(__top); }\n'
-              '\t\t}\n'
-              '\t\telse if (__lastKbHc != (int)ScaleGUI.HEIGHT)\n'
-              '\t\t{\n'
-              '\t\t\t__lastKbHc = (int)ScaleGUI.HEIGHT;\n'
-              '\t\t\tinit((int)ScaleGUI.HEIGHT);\n'
-              '\t\t}',
+              lambda m: m.group(1) + ctf_inject,
               ctf_raw,
               count=1,
           )
           assert nc2 == 1, "TField.currentTField di ChatTextField.cs tidak cocok"
           ctf.write_text(ctf_raw, encoding="utf-8")
-          print("OK: ChatTextField.cs dipatch (posisi di atas keyboard)")
+          print("OK: ChatTextField.cs dipatch")
 
-          # 10. Patch Canvas.cs (scaleFactor, clamp server index, initKeyBoard & kb height)
+          # 12. ChatPopup.cs (deteksi "\n\n..." dari VPS & angkat balon chat di atas title)
+          cp = scripts / "ChatPopup.cs"
+          cp_raw = cp.read_text(encoding="utf-8", errors="replace")
+          cp_raw, ncp1 = re.subn(
+              r'(public\s+int\s+countDown;)',
+              lambda m: m.group(1) + '\n\tpublic bool hasTitle;',
+              cp_raw,
+              count=1,
+          )
+          assert ncp1 == 1, "countDown di ChatPopup.cs tidak cocok"
+          cp_raw, ncp2 = re.subn(
+              r'(if\s*\(\s*onMainMenu\.isOngame\s*\)\s*\{\s*yc\s*-=\s*20\s*\*\s*AvMain\.hd;\s*\})',
+              lambda m: m.group(1) + '\n\t\tif (hasTitle)\n\t\t{\n\t\t\tyc -= 34;\n\t\t}',
+              cp_raw,
+              count=1,
+          )
+          assert ncp2 == 1, "setPos() di ChatPopup.cs tidak cocok"
+          cp_inject = (
+              '\n\t\tif (chat == null) chat = string.Empty;'
+              '\n\t\tif (chat.Contains("\\n\\n..."))'
+              '\n\t\t{'
+              '\n\t\t\thasTitle = true;'
+              '\n\t\t\tchat = chat.Replace("\\n\\n...", string.Empty).TrimEnd();'
+              '\n\t\t}'
+              '\n\t\telse'
+              '\n\t\t{'
+              '\n\t\t\thasTitle = false;'
+              '\n\t\t}'
+          )
+          cp_raw, ncp3 = re.subn(
+              r'(public\s+void\s+prepareData\s*\(\s*int\s+time,\s*string\s+chat\s*\)\s*\{)',
+              lambda m: m.group(1) + cp_inject,
+              cp_raw,
+              count=1,
+          )
+          assert ncp3 == 1, "prepareData() di ChatPopup.cs tidak cocok"
+          cp.write_text(cp_raw, encoding="utf-8")
+          print("OK: ChatPopup.cs dipatch (chat naik saat pakai title)")
+
+          # 13. CustomTab.cs (proporsional, tab ramping, tombol X 44x44 rapi)
+          ct = scripts / "CustomTab.cs"
+          ct_raw = ct.read_text(encoding="utf-8", errors="replace")
+          new_setsize = (
+              'private void setSize()\n'
+              '\t{\n'
+              '\t\tw = System.Math.Min(Canvas.w - 60, 740);\n'
+              '\t\tif (w < 300) w = Canvas.w - 20;\n'
+              '\t\th = System.Math.Min(Canvas.hCan - 40, 400);\n'
+              '\t\tif (h < 220) h = Canvas.hCan - 20;\n'
+              '\t\tx = (Canvas.w - w) / 2;\n'
+              '\t\ty = (Canvas.hCan - h) / 2;\n'
+              '\t}'
+          )
+          ct_raw, nct1 = re.subn(
+              r'private\s+void\s+setSize\s*\(\s*\)\s*\{\s*w\s*=\s*Canvas\.w\s*-\s*20;\s*h\s*=\s*Canvas\.hCan\s*-\s*20;\s*\}',
+              lambda m: new_setsize,
+              ct_raw,
+              count=1,
+          )
+          assert nct1 == 1, "setSize() di CustomTab.cs tidak cocok"
+          ct_raw, nct2 = re.subn(
+              r'wTab\s*=\s*Canvas\.tempFont\.getWidth\(title\)\s*\+\s*80\s*\*\s*AvMain\.hd;',
+              lambda m: 'wTab = Canvas.tempFont.getWidth(title) + 36 * AvMain.hd;',
+              ct_raw,
+              count=1,
+          )
+          assert nct2 == 1, "wTab di CustomTab.cs tidak cocok"
+          ct_raw = ct_raw.replace(
+              'PaintPopup.fill(stringObj.x, stringObj.y, Canvas.w - stringObj.x * 2, 1, color, g);',
+              'PaintPopup.fill(stringObj.x, stringObj.y, w - stringObj.x * 2, 1, color, g);',
+          )
+          ct_raw, nct3 = re.subn(
+              r'g\.drawImage\(ListScr\.imgCloseTabFull\[countClose / 3\],\s*Canvas\.w - 25 \* AvMain\.hd,\s*35 \* AvMain\.hd,\s*3\);',
+              lambda m: 'g.drawImageScale(ListScr.imgCloseTabFull[countClose / 3], Canvas.w - 25 * AvMain.hd - 22, 35 * AvMain.hd - 22, 44, 44, 0);',
+              ct_raw,
+              count=1,
+          )
+          assert nct3 == 1, "imgCloseTabFull di CustomTab.cs tidak cocok"
+          ct_raw, nct4 = re.subn(
+              r'g\.drawImage\(ListScr\.imgCloseTab\[countClose / 3\],\s*x \+ w - 2 \* AvMain\.hd,\s*y \+ 40 \* AvMain\.hd,\s*3\);',
+              lambda m: 'g.drawImageScale(ListScr.imgCloseTab[countClose / 3], x + w - 10 * AvMain.hd - 22, y + 40 * AvMain.hd - 22, 44, 44, 0);',
+              ct_raw,
+              count=1,
+          )
+          assert nct4 == 1, "imgCloseTab di CustomTab.cs tidak cocok"
+          ct.write_text(ct_raw, encoding="utf-8")
+          print("OK: CustomTab.cs dipatch")
+
+          # 14. Canvas.cs
           cv = scripts / "Canvas.cs"
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
-
           cv_raw, n_ip = re.subn(
               r'(text\s*=\s*GameMidlet\.IP\[OptionScr\.gI\(\)\.mapFocus\[4\]\]\[ServerListScr\.indexSV\]\[ServerListScr\.index\];)',
-              'OptionScr.gI().mapFocus[4] = 0;\n\t\t\tServerListScr.indexSV = 0;\n\t\t\tServerListScr.index = 0;\n\t\t\t\\1',
+              lambda m: 'OptionScr.gI().mapFocus[4] = 0;\n\t\t\tServerListScr.indexSV = 0;\n\t\t\tServerListScr.index = 0;\n\t\t\t' + m.group(1),
               cv_raw,
               count=1,
           )
           assert n_ip == 1, "Baris connect IP di Canvas.cs tidak cocok"
-
           cv_raw, n_ik = re.subn(
               r'(if\s*\(\s*ChatTextField\.isShow\s*\|\|\s*isRe\s*\|\|\s*Screen\.orientation\s*==\s*ScreenOrientation\.Portrait\s*\)\s*\{\s*setSize\(w,\s*ih\);)',
-              r'\1\n\t\t\tif (ChatTextField.isShow && ChatTextField.instance != null) { ChatTextField.gI().init(ih); }',
+              lambda m: m.group(1) + '\n\t\t\tif (ChatTextField.isShow && ChatTextField.instance != null) { ChatTextField.gI().init(ih); }',
               cv_raw,
               count=1,
           )
           assert n_ik == 1, "initKeyBoard di Canvas.cs tidak cocok"
-
-          cv_raw, n_kb = re.subn(
-              r'if\s*\(\s*TField\.currentTField\.autoScaleScreen\s*\)\s*\{[\s\S]*?(?=hKeyBoard\s*=\s*num9;)',
+          cv_kb_rep = (
               'if (TField.currentTField != null && TField.currentTField.autoScaleScreen)\n\t\t\t\t{\n'
               '\t\t\t\t\tfloat __sf = (ScaleGUI.scaleFactor > 0.001f) ? ScaleGUI.scaleFactor : 1f;\n'
               '\t\t\t\t\tfloat __kbH = TouchScreenKeyboard.area.height / __sf;\n'
               '\t\t\t\t\tif (__kbH < 10f) __kbH = (Screen.orientation != ScreenOrientation.Portrait) ? (ScaleGUI.HEIGHT * 0.50f) : (ScaleGUI.HEIGHT * 0.36f);\n'
               '\t\t\t\t\tnum9 = (int)(ScaleGUI.HEIGHT - __kbH);\n'
               '\t\t\t\t\tif (num9 < (int)(ScaleGUI.HEIGHT * 0.25f)) num9 = (int)(ScaleGUI.HEIGHT * 0.25f);\n'
-              '\t\t\t\t\tif (num9 > (int)(ScaleGUI.HEIGHT * 0.72f)) num9 = (int)(ScaleGUI.HEIGHT * 0.72f);\n\t\t\t\t\t',
+              '\t\t\t\t\tif (num9 > (int)(ScaleGUI.HEIGHT * 0.72f)) num9 = (int)(ScaleGUI.HEIGHT * 0.72f);\n\t\t\t\t\t'
+          )
+          cv_raw, n_kb = re.subn(
+              r'if\s*\(\s*TField\.currentTField\.autoScaleScreen\s*\)\s*\{[\s\S]*?(?=hKeyBoard\s*=\s*num9;)',
+              lambda m: cv_kb_rep,
               cv_raw,
               count=1,
           )
           assert n_kb == 1, "Blok TouchScreenKeyboard.area di Canvas.cs tidak cocok"
-
           cv_raw, n1 = re.subn(
               r'if\s*\(\s*ScaleGUI\.scaleAndroid\s*==\s*2\s*\)\s*\{\s*GUIUtility\.ScaleAroundPivot\(\s*new\s+Vector2\(\s*2f\s*,\s*2f\s*\)\s*,\s*Vector2\.zero\s*\)\s*;\s*\}',
-              'UnityEngine.Matrix4x4 __prevGuiMatrix = UnityEngine.GUI.matrix;\n'
-              '\t\tif (ScaleGUI.scaleScreen && ScaleGUI.scaleFactor > 1.001f)\n'
-              '\t\t{\n'
-              '\t\t\tGUIUtility.ScaleAroundPivot(new Vector2(ScaleGUI.scaleFactor, ScaleGUI.scaleFactor), Vector2.zero);\n'
-              '\t\t}',
+              lambda m: 'UnityEngine.Matrix4x4 __prevGuiMatrix = UnityEngine.GUI.matrix;\n\t\tif (ScaleGUI.scaleScreen && ScaleGUI.scaleFactor > 1.001f)\n\t\t{\n\t\t\tGUIUtility.ScaleAroundPivot(new Vector2(ScaleGUI.scaleFactor, ScaleGUI.scaleFactor), Vector2.zero);\n\t\t}',
               cv_raw,
               count=1,
           )
           assert n1 == 1, f"ScaleAroundPivot(2f, 2f) tidak cocok (n1={n1})"
-
           cv_raw, n2 = re.subn(
               r'if\s*\(\s*ScaleGUI\.scaleAndroid\s*==\s*2\s*\)\s*\{\s*GUIUtility\.ScaleAroundPivot\(\s*new\s+Vector2\(\s*0f\s*,\s*0f\s*\)\s*,\s*Vector2\.zero\s*\)\s*;\s*\}',
-              'UnityEngine.GUI.matrix = __prevGuiMatrix;',
+              lambda m: 'UnityEngine.GUI.matrix = __prevGuiMatrix;',
               cv_raw,
               count=1,
           )
@@ -527,12 +884,12 @@ jobs:
           cv.write_text(cv_raw, encoding="utf-8")
           print("OK: Canvas.cs dipatch")
 
-          # 11. Patch Main.cs (auto-resize saat orientasi berubah)
+          # 15. Main.cs
           mn = scripts / "Main.cs"
           mn_raw = mn.read_text(encoding="utf-8", errors="replace")
           mn_raw, n3 = re.subn(
               r'(private\s+void\s+OnGUI\s*\(\s*\)\s*\r?\n\s*\{)',
-              r'\1\n\t\tif (started && canvas != null && !TField.isOpenTextBox && !TouchScreenKeyboard.visible && !ChatTextField.isShow && Screen.width > 0 && Screen.height > 0 && (Screen.width != ScaleGUI.lastScreenW || Screen.height != ScaleGUI.lastScreenH))\n\t\t{\n\t\t\tScaleGUI.initScaleGUI();\n\t\t\tcanvas.sizeChanged((int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT);\n\t\t}',
+              lambda m: m.group(1) + '\n\t\tif (started && canvas != null && !TField.isOpenTextBox && !TouchScreenKeyboard.visible && !ChatTextField.isShow && Screen.width > 0 && Screen.height > 0 && (Screen.width != ScaleGUI.lastScreenW || Screen.height != ScaleGUI.lastScreenH))\n\t\t{\n\t\t\tScaleGUI.initScaleGUI();\n\t\t\tcanvas.sizeChanged((int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT);\n\t\t}',
               mn_raw,
               count=1,
           )
@@ -540,47 +897,56 @@ jobs:
           mn.write_text(mn_raw, encoding="utf-8")
           print("OK: Main.cs dipatch")
 
-          # 12. Patch HDPaint.cs (tema krem terang + bingkai cokelat seperti 1.0.1)
+          # 16. HDPaint.cs (panel rounded cream + brown border seperti SS 3)
           hd = scripts / "HDPaint.cs"
           hd_raw = hd.read_text(encoding="utf-8", errors="replace")
           hd_raw, nh1 = re.subn(
               r'(public\s+static\s+void\s+paintBorder\s*\(MyGraphics g,\s*int x,\s*int y,\s*int w,\s*int h,\s*bool paintTop\)\s*\{)[\s\S]*?g\.fillRect\(x \+ 20,\s*y \+ 20,\s*w - 40,\s*h - 40\);\s*\}',
-              r'\1\n'
-              '\t\tg.setColor(10242586);\n'
-              '\t\tg.fillRect(x, y, w, h);\n'
-              '\t\tg.setColor(16775393);\n'
-              '\t\tg.fillRect(x + 4, y + 4, w - 8, h - 8);\n'
-              '\t\tg.setColor(16773580);\n'
-              '\t\tg.fillRect(x + 6, y + 6, w - 12, h - 12);\n'
-              '\t}',
+              lambda m: m.group(1) + '\n\t\tRoundedUI.DrawCreamPopup(g, x, y, w, h);\n\t}',
               hd_raw,
               count=1,
           )
           assert nh1 == 1, "paintBorder di HDPaint.cs tidak cocok"
-
           hd_raw, nh2 = re.subn(
               r'g\.drawImageScale\(imgEffectBack\.imgFrame[\s\S]*?(?=if\s*\(\s*countClose\s*!=\s*-1\s*\))',
-              'g.setColor(10242586);\n'
-              '\t\tg.fillRect(x, y, w, h);\n'
-              '\t\tg.setColor(16775393);\n'
-              '\t\tg.fillRect(x + 4, y + 4, w - 8, h - 8);\n'
-              '\t\tg.setColor(16773580);\n'
-              '\t\tg.fillRect(x + 6, y + 6, w - 12, h - 12);\n\t\t',
+              lambda m: 'RoundedUI.DrawCreamPopup(g, x, y, w, h);\n\t\t',
               hd_raw,
               count=1,
           )
           assert nh2 == 1, "paintPopupBack di HDPaint.cs tidak cocok"
           hd.write_text(hd_raw, encoding="utf-8")
-          print("OK: HDPaint.cs dipatch (krem terang + bingkai cokelat)")
+          print("OK: HDPaint.cs dipatch (rounded cream/brown)")
           PY
 
       - name: Cache Unity Library (HD Uncompressed)
         uses: actions/cache@v4
         with:
           path: ${{ steps.find_project.outputs.project_path }}/Library
-          key: unity-library-2022.3.50f1-arm64-hd-${{ hashFiles('AvatarDKunitydecode.zip') }}
+          key: unity-library-2022.3.50f1-arm64-hd-v2-${{ hashFiles('AvatarDKunitydecode.zip') }}
+          restore-keys: |
+            unity-library-2022.3.50f1-arm64-hd-
 
-      - name: Build Unity APK
+      - name: Build Unity APK (Release Keystore)
+        if: steps.ks.outputs.has_ks == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          unityVersion: 2022.3.50f1
+          projectPath: ${{ steps.find_project.outputs.project_path }}
+          buildName: AvatarCoco258
+          allowDirtyBuild: true
+          versioning: None
+          androidKeystoreName: ${{ github.workspace }}/avatarcoco.jks
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEY_ALIAS }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEY_PASS }}
+
+      - name: Build Unity APK (Default Key)
+        if: steps.ks.outputs.has_ks != 'true'
         uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
