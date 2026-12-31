@@ -808,6 +808,7 @@ jobs:
               public static bool isReset;
               public static bool isInput;
               public static bool isHideInput = true;
+              public static string lastText = string.Empty;
 
               public static void openKeyBoard(string caption, int type, string text, IKbAction action, bool hideInput)
               {
@@ -815,6 +816,7 @@ jobs:
                   typeInput = type;
                   isInput = true;
                   isHideInput = hideInput;
+                  lastText = text ?? string.Empty;
                   TouchScreenKeyboardType keyboardType = ((type == 0 || type == 2) ? TouchScreenKeyboardType.ASCIICapable : TouchScreenKeyboardType.NumberPad);
                   TouchScreenKeyboard.hideInput = hideInput;
                   tk = TouchScreenKeyboard.Open(text, keyboardType, false, false, type == 2, false, caption);
@@ -829,17 +831,22 @@ jobs:
                       ChatTextField.gI().showTF(tk.text);
                   }
                   string __txt = tk.text ?? string.Empty;
+                  if (tk.status == TouchScreenKeyboard.Status.Visible)
+                  {
+                      lastText = __txt;
+                  }
                   bool __nl = (__txt.IndexOf('\\n') >= 0 || __txt.IndexOf('\\r') >= 0);
                   if (tk.status == TouchScreenKeyboard.Status.Done || tk.done || __nl)
                   {
+                      if (__txt.Length == 0 && lastText.Length > 0) __txt = lastText;
                       string __send = __txt.Replace("\\r", string.Empty).Replace("\\n", string.Empty);
+                      lastText = string.Empty;
                       IKbAction __act = act;
                       act = null;
                       tk.active = false;
                       tk = null;
                       isInput = false;
                       if (ChatTextField.instance != null) ChatTextField.gI().init((int)ScaleGUI.HEIGHT);
-                      if (ChatTextField.isShow) ChatTextField.isShow = false;
                       if (__act != null && __send.Length > 0)
                       {
                           __act.perform(__send);
@@ -848,12 +855,12 @@ jobs:
                   }
                   if (tk.status == TouchScreenKeyboard.Status.Canceled || (tk.status == TouchScreenKeyboard.Status.LostFocus && !TouchScreenKeyboard.visible))
                   {
+                      lastText = string.Empty;
                       act = null;
                       tk.active = false;
                       tk = null;
                       isInput = false;
                       if (ChatTextField.instance != null) ChatTextField.gI().init((int)ScaleGUI.HEIGHT);
-                      if (ChatTextField.isShow) ChatTextField.isShow = false;
                       return;
                   }
                   if (tk != null && !tk.active && Screen.orientation == ScreenOrientation.Portrait)
@@ -907,6 +914,52 @@ jobs:
               count=1,
           )
           assert nc2 == 1, "TField.currentTField di ChatTextField.cs tidak cocok"
+          new_ctf_perf = (
+              'public void perform()\n'
+              '\t\t{\n'
+              '\t\t\tif (me != null && me.parentMyScreen != null)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tstring text = me.tfChat.getText();\n'
+              '\t\t\t\tbool __hasText = (text != null && text.Trim().Length > 0);\n'
+              '\t\t\t\tif (__hasText)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tme.parentMyScreen.onChatFromMe(text);\n'
+              '\t\t\t\t\tme.tfChat.setText(string.Empty);\n'
+              '\t\t\t\t}\n'
+              '\t\t\t\tbool __kbWasOpen = (ipKeyboard.tk != null || TouchScreenKeyboard.visible);\n'
+              '\t\t\t\tipKeyboard.close();\n'
+              '\t\t\t\tipKeyboard.tk = null;\n'
+              '\t\t\t\tipKeyboard.act = null;\n'
+              '\t\t\t\tipKeyboard.isInput = false;\n'
+              '\t\t\t\tipKeyboard.lastText = string.Empty;\n'
+              '\t\t\t\tme.__lastKbHc = (int)ScaleGUI.HEIGHT;\n'
+              '\t\t\t\tme.init((int)ScaleGUI.HEIGHT);\n'
+              '\t\t\t\tif (!__hasText && !__kbWasOpen)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisShow = false;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t\telse\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisShow = true;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}'
+          )
+          ctf_raw, nc3 = re.subn(
+              r'public\s+void\s+perform\s*\(\s*\)\s*\{[\s\S]*?ipKeyboard\.tk\s*=\s*null;\s*\}\s*\}\s*\}(?=\s*\}\s*public\s+static\s+ChatTextField\s+instance;)',
+              lambda m: new_ctf_perf,
+              ctf_raw,
+              count=1,
+          )
+          assert nc3 == 1, f"IActionChat2.perform() di ChatTextField.cs tidak cocok (nc3={nc3})"
+          ctf_raw, nc4 = re.subn(
+              r'(public\s+void\s+showTF\s*\(\s*\)\s*\{\s*if\s*\(\s*!isShow\s*\)[\s\S]*?)(\s*Out\.println\("showTF: " \+ isShow\);)',
+              lambda m: m.group(1) + '\n\t\telse\n\t\t{\n\t\t\tif (ipKeyboard.tk == null)\n\t\t\t{\n\t\t\t\tisShow = false;\n\t\t\t}\n\t\t\telse\n\t\t\t{\n\t\t\t\tipKeyboard.close();\n\t\t\t\tipKeyboard.tk = null;\n\t\t\t\tipKeyboard.act = null;\n\t\t\t\tipKeyboard.isInput = false;\n\t\t\t\tipKeyboard.lastText = string.Empty;\n\t\t\t}\n\t\t}' + m.group(2),
+              ctf_raw,
+              count=1,
+          )
+          assert nc4 == 1, f"showTF() di ChatTextField.cs tidak cocok (nc4={nc4})"
+          print("OK: ChatTextField.cs (kirim tutup KB, sisakan kolom chat, tap lagi buka KB)")
           ctf.write_text(ctf_raw, encoding="utf-8")
 
           # 14. ChatPopup.cs + Base.cs + Avatar.cs + MapScr.cs (ekor chat pas di belakang titel)
@@ -1040,7 +1093,7 @@ jobs:
           ms.write_text(ms_raw, encoding="utf-8")
           print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 16 + title di atas ekor)")
 
-          # 14b. SplashScr.cs (tampilkan Bg.jpg setelah animasi Unity hitam selesai)
+          # 14b. SplashScr.cs (Bg.jpg + pemilih bahasa Indonesia / English saat buka aplikasi)
           sps = scripts / "SplashScr.cs"
           sps_raw = sps.read_text(encoding="utf-8", errors="replace")
           old_sp_line = 'imgLogo = Image.createImagePNG("sp/" + Screen.width + "x" + Screen.height);'
@@ -1060,9 +1113,175 @@ jobs:
           )
           assert old_sp_line in sps_raw, "Baris imgLogo di SplashScr.cs tidak cocok"
           sps_raw = sps_raw.replace(old_sp_line, new_sp_line, 1)
-          sps_raw = sps_raw.replace('g.setColor(16777215);', 'g.setColor(0);', 1)
+
+          sps_raw, nsp_f = re.subn(
+              r'private\s+bool\s+isDraw;',
+              'private bool isDraw;\n\n\tprivate int __langPress = -1;',
+              sps_raw,
+              count=1,
+          )
+          assert nsp_f == 1, "Field isDraw di SplashScr.cs tidak cocok"
+
+          new_sp_logic = (
+              'private void getLangBtnRects(out int bx1, out int bx2, out int by, out int bw, out int bh)\n'
+              '\t{\n'
+              '\t\tint sw = (Canvas.w > 0) ? Canvas.w : (int)ScaleGUI.WIDTH;\n'
+              '\t\tint sh = (Canvas.hCan > 0) ? Canvas.hCan : (int)ScaleGUI.HEIGHT;\n'
+              '\t\tint gap = 18 * AvMain.hd;\n'
+              '\t\tbw = 115 * AvMain.hd;\n'
+              '\t\tif (bw * 2 + gap + 24 * AvMain.hd > sw)\n'
+              '\t\t{\n'
+              '\t\t\tbw = (sw - gap - 24 * AvMain.hd) / 2;\n'
+              '\t\t}\n'
+              '\t\tbh = 36 * AvMain.hd;\n'
+              '\t\tby = sh - bh - 26 * AvMain.hd;\n'
+              '\t\tbx1 = (sw - (bw * 2 + gap)) / 2;\n'
+              '\t\tbx2 = bx1 + bw + gap;\n'
+              '\t}\n\n'
+              '\tpublic override void updateKey()\n'
+              '\t{\n'
+              '\t\tif (onMainMenu.iChangeGame != 0)\n'
+              '\t\t{\n'
+              '\t\t\treturn;\n'
+              '\t\t}\n'
+              '\t\tint bx1, bx2, by, bw, bh;\n'
+              '\t\tgetLangBtnRects(out bx1, out bx2, out by, out bw, out bh);\n'
+              '\t\tif (Canvas.isPointerClick)\n'
+              '\t\t{\n'
+              '\t\t\tif (Canvas.isPoint(bx1, by, bw, bh))\n'
+              '\t\t\t{\n'
+              '\t\t\t\t__langPress = 0;\n'
+              '\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t}\n'
+              '\t\t\telse if (Canvas.isPoint(bx2, by, bw, bh))\n'
+              '\t\t\t{\n'
+              '\t\t\t\t__langPress = 1;\n'
+              '\t\t\t\tCanvas.isPointerClick = false;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tif (__langPress != -1 && Canvas.isPointerDown)\n'
+              '\t\t{\n'
+              '\t\t\tif (__langPress == 0 && !Canvas.isPoint(bx1, by, bw, bh)) __langPress = -1;\n'
+              '\t\t\telse if (__langPress == 1 && !Canvas.isPoint(bx2, by, bw, bh)) __langPress = -1;\n'
+              '\t\t}\n'
+              '\t\tif (__langPress != -1 && Canvas.isPointerRelease)\n'
+              '\t\t{\n'
+              '\t\t\tint pick = __langPress;\n'
+              '\t\t\t__langPress = -1;\n'
+              '\t\t\tCanvas.isPointerRelease = false;\n'
+              '\t\t\tif ((pick == 0 && Canvas.isPoint(bx1, by, bw, bh)) || (pick == 1 && Canvas.isPoint(bx2, by, bw, bh)))\n'
+              '\t\t\t{\n'
+              '\t\t\t\tselectedLanguage(pick);\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t}\n\n'
+              '\tpublic void switchLogin()\n'
+              '\t{\n'
+              '\t\tLoginScr.gI().loadLogin();\n'
+              '\t\tOptionScr.gI().load();\n'
+              '\t\tisSelected = true;\n'
+              '\t\tLoginScr.gI().switchToMe();\n'
+              '\t\tAvatarData.loadIP();\n'
+              '\t}\n\n'
+              '\tpublic override void update()\n'
+              '\t{\n'
+              '\t\tif (onMainMenu.iChangeGame != 0)\n'
+              '\t\t{\n'
+              '\t\t\tif ((Canvas.getTick() - splashScrStat) / 1000 > 3)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tif (onMainMenu.iChangeGame == 2)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tMapScr.gI().switchToMe();\n'
+              '\t\t\t\t\timgLogo = null;\n'
+              '\t\t\t\t\tonMainMenu.iChangeGame = 0;\n'
+              '\t\t\t\t\tCanvas.paint.resetOngame();\n'
+              '\t\t\t\t\tonMainMenu.resetImg();\n'
+              '\t\t\t\t\tonMainMenu.resetSize();\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t\telse if (splashScrStat == 0)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tisOpen = true;\n'
+              '\t\t\t\tsplashScrStat++;\n'
+              '\t\t\t\treturn;\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t\tsplashScrStat++;\n'
+              '\t}\n\n'
+              '\tprivate void selectedLanguage(int type)\n'
+              '\t{\n'
+              '\t\tLoginScr.gI().loadLogin();\n'
+              '\t\tOptionScr.gI().load();\n'
+              '\t\tOptionScr.gI().mapFocus[4] = type;\n'
+              '\t\tLoginScr.isSelectedLanguage = true;\n'
+              '\t\tisSelected = true;\n'
+              '\t\tCanvas.isPointerClick = false;\n'
+              '\t\tCanvas.isPointerRelease = false;\n'
+              '\t\tOptionScr.gI().save(OptionScr.gI().volume);\n'
+              '\t\tLoginScr.gI().switchToMe();\n'
+              '\t\tAvatarData.loadIP();\n'
+              '\t\timgLogo = null;\n'
+              '\t}\n\n'
+              '\t'
+          )
+          sps_raw, nsp_l = re.subn(
+              r'public\s+override\s+void\s+updateKey\s*\(\s*\)\s*\{\s*\}[\s\S]*?(?=public\s+override\s+void\s+paint\s*\(\s*MyGraphics\s+g\s*\))',
+              lambda m: new_sp_logic,
+              sps_raw,
+              count=1,
+          )
+          assert nsp_l == 1, "Bagian updateKey/update/selectedLanguage SplashScr.cs tidak cocok"
+
+          new_sp_paint = (
+              'public override void paint(MyGraphics g)\n'
+              '\t{\n'
+              '\t\tCanvas.resetTrans(g);\n'
+              '\t\tg.setColor(0);\n'
+              '\t\tg.fillRect(0f, 0f, (int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT);\n'
+              '\t\tif (imgLogo != null)\n'
+              '\t\t{\n'
+              '\t\t\tg.drawImageScale(imgLogo, 0, 0, (int)ScaleGUI.WIDTH, (int)ScaleGUI.HEIGHT, 0);\n'
+              '\t\t}\n'
+              '\t\tif (onMainMenu.iChangeGame == 0)\n'
+              '\t\t{\n'
+              '\t\t\tint bx1, bx2, by, bw, bh;\n'
+              '\t\t\tgetLangBtnRects(out bx1, out bx2, out by, out bw, out bh);\n'
+              '\t\t\tint sw = (Canvas.w > 0) ? Canvas.w : (int)ScaleGUI.WIDTH;\n'
+              '\t\t\tstring title = "Pilih Bahasa / Select Language";\n'
+              '\t\t\tint tw = Canvas.normalFont.getWidth(title) + 28 * AvMain.hd;\n'
+              '\t\t\tint span = (bx2 + bw) - bx1;\n'
+              '\t\t\tint pw = (tw > span) ? tw : span;\n'
+              '\t\t\tint ph = 26 * AvMain.hd;\n'
+              '\t\t\tint px = (sw - pw) / 2;\n'
+              '\t\t\tint py = by - ph - 8 * AvMain.hd;\n'
+              '\t\t\tint ty = py + (ph - Canvas.normalFont.getHeight()) / 2;\n'
+              '\t\t\tCanvas.paint.paintPopupBack(g, px, py, pw, ph, -1, false);\n'
+              '\t\t\tCanvas.normalFont.drawString(g, title, sw / 2, ty, 2);\n'
+              '\t\t\tint btnTextY = by + (bh - Canvas.normalFont.getHeight()) / 2;\n'
+              '\t\t\tint barH = 3 * AvMain.hd;\n'
+              '\t\t\tint off1 = (__langPress == 0) ? AvMain.hd : 0;\n'
+              '\t\t\tint off2 = (__langPress == 1) ? AvMain.hd : 0;\n'
+              '\t\t\tCanvas.paint.paintPopupBack(g, bx1, by + off1, bw, bh, -1, false);\n'
+              '\t\t\tg.setColor(0xD32F2F);\n'
+              '\t\t\tg.fillRect(bx1 + 8 * AvMain.hd, by + off1 + bh - barH - 4 * AvMain.hd, bw - 16 * AvMain.hd, barH);\n'
+              '\t\t\tCanvas.normalFont.drawString(g, "Indonesia", bx1 + bw / 2, btnTextY + off1 - 2 * AvMain.hd, 2);\n'
+              '\t\t\tCanvas.paint.paintPopupBack(g, bx2, by + off2, bw, bh, -1, false);\n'
+              '\t\t\tg.setColor(0x1976D2);\n'
+              '\t\t\tg.fillRect(bx2 + 8 * AvMain.hd, by + off2 + bh - barH - 4 * AvMain.hd, bw - 16 * AvMain.hd, barH);\n'
+              '\t\t\tCanvas.normalFont.drawString(g, "English", bx2 + bw / 2, btnTextY + off2 - 2 * AvMain.hd, 2);\n'
+              '\t\t}\n'
+              '\t\tCanvas.paintPlus(g);\n'
+              '\t}'
+          )
+          sps_raw, nsp_p = re.subn(
+              r'public\s+override\s+void\s+paint\s*\(\s*MyGraphics\s+g\s*\)\s*\{[\s\S]*?Canvas\.paintPlus\(g\);\s*\}',
+              lambda m: new_sp_paint,
+              sps_raw,
+              count=1,
+          )
+          assert nsp_p == 1, "paint() di SplashScr.cs tidak cocok"
           sps.write_text(sps_raw, encoding="utf-8")
-          print("OK: SplashScr.cs dipatch ke Resources.Load sp/Bg")
+          print("OK: SplashScr.cs dipatch (Bg.jpg + pemilih 2 bahasa Indonesia/English)")
 
           # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
@@ -1161,10 +1380,6 @@ jobs:
               '\t\t\t\t\tif (ChatTextField.instance != null)\n'
               '\t\t\t\t\t{\n'
               '\t\t\t\t\t\tChatTextField.gI().init((int)ScaleGUI.HEIGHT);\n'
-              '\t\t\t\t\t}\n'
-              '\t\t\t\t\tif (ChatTextField.isShow)\n'
-              '\t\t\t\t\t{\n'
-              '\t\t\t\t\t\tChatTextField.isShow = false;\n'
               '\t\t\t\t\t}\n'
               '\t\t\t\t}'
           )
