@@ -31,16 +31,16 @@ jobs:
             cat "$PROJECT_PATH/ProjectSettings/ProjectVersion.txt"
           fi
 
-      - name: Patch Android Build Settings & Responsive Scale/Camera
+      - name: Patch Android 64-bit (IL2CPP + ARM64), Version Code & ScaleGUI
         env:
           PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
         run: |
           python3 - << 'PY'
-          import os, pathlib, re
+          import os, pathlib, re, textwrap
 
           root = pathlib.Path(os.environ["PROJECT_PATH"])
 
-          # 1. Patch ProjectSettings.asset (versionCode, package ID, fullscreen)
+          # 1. Patch ProjectSettings.asset
           ps = root / "ProjectSettings" / "ProjectSettings.asset"
           raw = ps.read_text(encoding="utf-8", errors="replace")
           nl = "\r\n" if "\r\n" in raw else "\n"
@@ -49,6 +49,7 @@ jobs:
           found_vc = False
           patched_app_id = False
           found_fs = False
+          found_arch = False
 
           for line in lines:
               s = line.strip()
@@ -69,6 +70,14 @@ jobs:
                   out.append("  applicationIdentifier:")
                   out.append("    Android: com.avatardk.game")
                   continue
+              if s.startswith("scriptingBackend:") and s.split(":", 1)[1].strip() == "{}":
+                  out.append("  scriptingBackend:")
+                  out.append("    Android: 1")
+                  continue
+              if s.startswith("AndroidTargetArchitectures:"):
+                  found_arch = True
+                  out.append("  AndroidTargetArchitectures: 2")
+                  continue
               out.append(line)
 
           if not found_vc:
@@ -81,6 +90,18 @@ jobs:
                       inserted = True
               if not inserted:
                   fixed.append("  AndroidBundleVersionCode: 1")
+              out = fixed
+
+          if not found_arch:
+              fixed = []
+              inserted = False
+              for line in out:
+                  fixed.append(line)
+                  if not inserted and line.startswith("  AndroidTargetDevice:"):
+                      fixed.append("  AndroidTargetArchitectures: 2")
+                      inserted = True
+              if not inserted:
+                  fixed.append("  AndroidTargetArchitectures: 2")
               out = fixed
 
           if not found_fs:
@@ -101,12 +122,62 @@ jobs:
               out = fixed
 
           ps.write_text(nl.join(out) + nl, encoding="utf-8")
-          print("OK: ProjectSettings.asset dipatch")
+          print("OK: ProjectSettings.asset dipatch (IL2CPP + ARM64 + versionCode + com.avatardk.game)")
 
-          # 2. Patch ScaleGUI.cs (skala responsif acuan tinggi 1080px, tanpa loncat 2x)
+          # 2. Inject Assets/Editor/ForceAndroid64.cs
+          ed_dir = root / "Assets" / "Editor"
+          ed_dir.mkdir(parents=True, exist_ok=True)
+          force_cs = ed_dir / "ForceAndroid64.cs"
+          force_code = """
+          #if UNITY_EDITOR
+          using UnityEditor;
+          using UnityEditor.Build;
+          using UnityEditor.Build.Reporting;
+          using UnityEngine;
+
+          [InitializeOnLoad]
+          public class ForceAndroid64 : IPreprocessBuildWithReport
+          {
+              public int callbackOrder => -1000;
+
+              static ForceAndroid64()
+              {
+                  Apply();
+              }
+
+              public void OnPreprocessBuild(BuildReport report)
+              {
+                  if (report.summary.platform == BuildTarget.Android)
+                  {
+                      Apply();
+                  }
+              }
+
+              private static void Apply()
+              {
+                  PlayerSettings.SetScriptingBackend(BuildTargetGroup.Android, ScriptingImplementation.IL2CPP);
+                  PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+                  PlayerSettings.Android.buildApkPerCpuArchitecture = false;
+                  PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+                  PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+                  PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Low);
+                  PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+                  Debug.Log("[ForceAndroid64] Backend=" + PlayerSettings.GetScriptingBackend(BuildTargetGroup.Android)
+                      + " Arch=" + PlayerSettings.Android.targetArchitectures
+                      + " MinSDK=" + PlayerSettings.Android.minSdkVersion
+                      + " TargetSDK=" + PlayerSettings.Android.targetSdkVersion);
+              }
+          }
+          #endif
+          """
+          force_cs.write_text(textwrap.dedent(force_code).lstrip(), encoding="utf-8")
+          print("OK: ForceAndroid64.cs dibuat")
+
+          # 3. Patch ScaleGUI.cs
           sg = root / "Assets" / "Scripts" / "Assembly-CSharp" / "ScaleGUI.cs"
           assert sg.exists(), "ScaleGUI.cs tidak ditemukan"
-          sg_code = """using System.Collections.Generic;
+          sg_code = """
+          using System.Collections.Generic;
           using UnityEngine;
 
           public class ScaleGUI
@@ -145,7 +216,6 @@ jobs:
                   }
                   Debug.Log("Init Scale GUI: Screen.w=" + Screen.width + " Screen.h=" + Screen.height + " eff.w=" + sw + " eff.h=" + sh);
 
-                  // Ubah 1080f jika ingin tampilan lebih luas/kecil (mis. 1200f/1440f) atau lebih besar (mis. 900f)
                   const float targetHeight = 1080f;
                   scaleFactor = (sh > targetHeight) ? ((float)sh / targetHeight) : 1f;
                   WIDTH = (float)sw / scaleFactor;
@@ -195,11 +265,10 @@ jobs:
               }
           }
           """
-          import textwrap
-          sg.write_text(textwrap.dedent(sg_code), encoding="utf-8")
+          sg.write_text(textwrap.dedent(sg_code).lstrip(), encoding="utf-8")
           print("OK: ScaleGUI.cs dipatch")
 
-          # 3. Patch Canvas.cs (ganti lock 2x dengan scaleFactor & fix restore matrix)
+          # 4. Patch Canvas.cs
           cv = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Canvas.cs"
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
 
@@ -226,7 +295,7 @@ jobs:
           cv.write_text(cv_raw, encoding="utf-8")
           print("OK: Canvas.cs dipatch")
 
-          # 4. Patch Main.cs (sinkronisasi ulang ukuran setelah rotasi layar Android selesai)
+          # 5. Patch Main.cs
           mn = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Main.cs"
           mn_raw = mn.read_text(encoding="utf-8", errors="replace")
 
@@ -246,7 +315,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ steps.find_project.outputs.project_path }}/Library
-          key: unity-library-2022.3.50f1-${{ hashFiles('AvatarDKunitydecode.zip') }}
+          key: unity-library-2022.3.50f1-arm64-${{ hashFiles('AvatarDKunitydecode.zip') }}
           restore-keys: |
             unity-library-2022.3.50f1-
 
