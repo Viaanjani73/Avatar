@@ -31,7 +31,7 @@ jobs:
             cat "$PROJECT_PATH/ProjectSettings/ProjectVersion.txt"
           fi
 
-      - name: Patch Android 64-bit (IL2CPP + ARM64), Version Code & ScaleGUI
+      - name: Patch Android 64-bit, iOSPlugins Stub, Version Code & ScaleGUI
         env:
           PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
         run: |
@@ -122,7 +122,7 @@ jobs:
               out = fixed
 
           ps.write_text(nl.join(out) + nl, encoding="utf-8")
-          print("OK: ProjectSettings.asset dipatch (IL2CPP + ARM64 + versionCode + com.avatardk.game)")
+          print("OK: ProjectSettings.asset dipatch")
 
           # 2. Inject Assets/Editor/ForceAndroid64.cs
           ed_dir = root / "Assets" / "Editor"
@@ -173,7 +173,154 @@ jobs:
           force_cs.write_text(textwrap.dedent(force_code).lstrip(), encoding="utf-8")
           print("OK: ForceAndroid64.cs dibuat")
 
-          # 3. Patch ScaleGUI.cs
+          # 3. Patch iOSPlugins.cs (bungkus DllImport __Internal agar tidak gagal link di IL2CPP Android)
+          ios_cs = root / "Assets" / "Scripts" / "Assembly-CSharp" / "iOSPlugins.cs"
+          assert ios_cs.exists(), "iOSPlugins.cs tidak ditemukan"
+          ios_code = """
+          using System.Runtime.InteropServices;
+          using UnityEngine;
+
+          public class iOSPlugins
+          {
+              public static string devide;
+
+              public static string Myname;
+
+          #if UNITY_IOS && !UNITY_EDITOR
+              [DllImport("__Internal")]
+              private static extern void _SMSsend(string tophone, string withtext, int n);
+
+              [DllImport("__Internal")]
+              private static extern int _unpause();
+
+              [DllImport("__Internal")]
+              private static extern int _checkRotation();
+
+              [DllImport("__Internal")]
+              private static extern int _back();
+
+              [DllImport("__Internal")]
+              private static extern int _Send();
+
+              [DllImport("__Internal")]
+              private static extern void _purchaseItem(string itemID, string userName, string gameID);
+
+              [DllImport("__Internal")]
+              private static extern int _getProvider();
+
+              [DllImport("__Internal")]
+              private static extern string _getAgent();
+          #else
+              private static void _SMSsend(string tophone, string withtext, int n) { }
+
+              private static int _unpause() { return 0; }
+
+              private static int _checkRotation() { return 0; }
+
+              private static int _back() { return 0; }
+
+              private static int _Send() { return 0; }
+
+              private static void _purchaseItem(string itemID, string userName, string gameID) { }
+
+              private static int _getProvider() { return 0; }
+
+              private static string _getAgent() { return "0"; }
+          #endif
+
+              public static int Check()
+              {
+                  string text = string.Empty + devide[2];
+                  if (text == "h" && devide.Length > 6)
+                  {
+                      Myname = SystemInfo.operatingSystem.ToString();
+                      string text2 = string.Empty + Myname[10];
+                      if (text2 != "2" && text2 != "3")
+                      {
+                          return 0;
+                      }
+                      return 1;
+                  }
+                  if (devide == "Unknown" && ScaleGUI.WIDTH * ScaleGUI.HEIGHT < 786432f)
+                  {
+                      return 0;
+                  }
+                  return -1;
+              }
+
+              public static void SMSsend(string phonenumber, string bodytext, int n)
+              {
+                  if (Application.platform != 0)
+                  {
+                      _SMSsend(phonenumber, bodytext, n);
+                  }
+              }
+
+              public static void back()
+              {
+                  if (Application.platform != 0)
+                  {
+                      _back();
+                  }
+              }
+
+              public static void Send()
+              {
+                  if (Application.platform != 0)
+                  {
+                      _Send();
+                  }
+              }
+
+              public static int unpause()
+              {
+                  if (Application.platform != 0)
+                  {
+                      return _unpause();
+                  }
+                  return 0;
+              }
+
+              public static int checkRotation()
+              {
+                  if (Application.platform != 0)
+                  {
+                      return _checkRotation();
+                  }
+                  return 0;
+              }
+
+              public static int getProvider()
+              {
+                  if (Application.platform == RuntimePlatform.IPhonePlayer)
+                  {
+                      return _getProvider();
+                  }
+                  return 0;
+              }
+
+              public static string getAgent()
+              {
+                  if (Application.platform == RuntimePlatform.IPhonePlayer)
+                  {
+                      return _getAgent();
+                  }
+                  return "0";
+              }
+
+              public static void purchaseItem(string itemID, string userName, string gameID)
+              {
+                  if (Application.platform != 0)
+                  {
+                      _purchaseItem(itemID, userName, gameID);
+                  }
+              }
+          }
+          """
+          ios_cs.write_text(textwrap.dedent(ios_code).lstrip(), encoding="utf-8")
+          print("OK: iOSPlugins.cs dipatch (#if UNITY_IOS stub)")
+
+          # 4. Patch ScaleGUI.cs
           sg = root / "Assets" / "Scripts" / "Assembly-CSharp" / "ScaleGUI.cs"
           assert sg.exists(), "ScaleGUI.cs tidak ditemukan"
           sg_code = """
@@ -268,7 +415,7 @@ jobs:
           sg.write_text(textwrap.dedent(sg_code).lstrip(), encoding="utf-8")
           print("OK: ScaleGUI.cs dipatch")
 
-          # 4. Patch Canvas.cs
+          # 5. Patch Canvas.cs
           cv = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Canvas.cs"
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
 
@@ -295,7 +442,7 @@ jobs:
           cv.write_text(cv_raw, encoding="utf-8")
           print("OK: Canvas.cs dipatch")
 
-          # 5. Patch Main.cs
+          # 6. Patch Main.cs
           mn = root / "Assets" / "Scripts" / "Assembly-CSharp" / "Main.cs"
           mn_raw = mn.read_text(encoding="utf-8", errors="replace")
 
