@@ -40,12 +40,12 @@ jobs:
             echo "INFO: Keystore secrets belum diset, memakai debug key default."
           fi
 
-      - name: Patch Avatar Coco 258 (All-in-One)
+      - name: Patch Avatar Coco 258 (All-in-One + Translate ID)
         env:
           PROJECT_PATH: ${{ steps.find_project.outputs.project_path }}
         run: |
           python3 - << 'PY'
-          import os, pathlib, re, shutil, textwrap
+          import json, os, pathlib, re, shutil, textwrap
 
           root = pathlib.Path(os.environ["PROJECT_PATH"])
           scripts = root / "Assets" / "Scripts" / "Assembly-CSharp"
@@ -121,7 +121,7 @@ jobs:
           ps.write_text(nl.join(out) + nl, encoding="utf-8")
           print("OK: ProjectSettings.asset dipatch")
 
-          # 2. Siapkan gambar Splash Branding (dipakai Unity & Android res/drawable-nodpi/splash_bg.png)
+          # 2. Siapkan gambar Splash Branding
           branding_dir = root / "Assets" / "Branding"
           branding_dir.mkdir(parents=True, exist_ok=True)
           custom_splash = pathlib.Path("splash.png")
@@ -155,6 +155,7 @@ jobs:
                   if (report.summary.platform == BuildTarget.Android)
                   {
                       ApplyCore();
+                      LogAndroidSdks();
                       ApplyIconAndSplash();
                   }
               }
@@ -172,6 +173,30 @@ jobs:
                   PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
                   QualitySettings.globalTextureMipmapLimit = 0;
                   QualitySettings.anisotropicFiltering = AnisotropicFiltering.Enable;
+              }
+
+              private static void LogAndroidSdks()
+              {
+                  try
+                  {
+                      Debug.Log("[ForceAndroid64] targetSdkVersion=" + PlayerSettings.Android.targetSdkVersion + " (Auto, tanpa maxSdkVersion)");
+                      string sdkRoot = System.Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT");
+                      if (string.IsNullOrEmpty(sdkRoot)) sdkRoot = System.Environment.GetEnvironmentVariable("ANDROID_HOME");
+                      if (!string.IsNullOrEmpty(sdkRoot))
+                      {
+                          string platDir = System.IO.Path.Combine(sdkRoot, "platforms");
+                          if (System.IO.Directory.Exists(platDir))
+                          {
+                              string[] plats = System.IO.Directory.GetDirectories(platDir);
+                              System.Array.Sort(plats);
+                              Debug.Log("[ForceAndroid64] Android SDK platforms di runner: " + string.Join(", ", System.Array.ConvertAll(plats, p => System.IO.Path.GetFileName(p))));
+                          }
+                      }
+                  }
+                  catch (System.Exception ex)
+                  {
+                      Debug.LogWarning("[ForceAndroid64] Gagal baca daftar SDK: " + ex.Message);
+                  }
               }
 
               private static void ApplyIconAndSplash()
@@ -397,7 +422,6 @@ jobs:
           }
           #endif
           """).lstrip(), encoding="utf-8")
-          print("OK: Editor scripts dibuat (termasuk InjectAndroidResSplash.cs)")
 
           # 4. RoundedUI.cs
           (scripts / "RoundedUI.cs").write_text(textwrap.dedent("""
@@ -560,7 +584,6 @@ jobs:
               }
           }
           """).lstrip(), encoding="utf-8")
-          print("OK: RoundedUI.cs dibuat")
 
           # 5. Stub iOSPlugins.cs
           (scripts / "iOSPlugins.cs").write_text(textwrap.dedent("""
@@ -699,9 +722,8 @@ jobs:
               gm_raw, cnt = re.subn(pat, lambda m, r=rep: r, gm_raw, count=1)
               assert cnt == 1, f"GameMidlet.cs tidak cocok: {pat}"
           gm.write_text(gm_raw, encoding="utf-8")
-          print("OK: GameMidlet.cs dipatch")
 
-          # 8. T.cs (Pilih server -> Avatar coco, teks gagal konek)
+          # 8. T.cs
           tcs = scripts / "T.cs"
           t_raw = tcs.read_text(encoding="utf-8", errors="replace")
           new_get_sv = (
@@ -729,9 +751,8 @@ jobs:
               'connectFail = "Koneksi gagal. Coba sambungkan lagi?";',
           )
           tcs.write_text(t_raw, encoding="utf-8")
-          print("OK: T.cs dipatch (Pilih server > Avatar coco)")
 
-          # 9. ServerListScr.cs & LoginScr.cs (matikan update + doUpdateServer langsung konek ulang)
+          # 9. ServerListScr.cs & LoginScr.cs
           sl = scripts / "ServerListScr.cs"
           sl_raw = sl.read_text(encoding="utf-8", errors="replace")
           sl_raw, n_upd = re.subn(
@@ -757,9 +778,8 @@ jobs:
           lg_raw = lg.read_text(encoding="utf-8", errors="replace")
           lg_raw = re.sub(r'GameMidlet\.flatForm\("http://wap\.teamobi\.com\?info=checkupdate[^;]*;', '/* checkupdate disabled */;', lg_raw)
           lg.write_text(lg_raw, encoding="utf-8")
-          print("OK: ServerListScr.cs & LoginScr.cs dipatch")
 
-          # 10. GlobalLogicHandler.cs (tombol Có konek ulang + tampilkan alasan error jika ada)
+          # 10. GlobalLogicHandler.cs
           glh = scripts / "GlobalLogicHandler.cs"
           glh_raw = glh.read_text(encoding="utf-8", errors="replace")
           glh_raw, ng1 = re.subn(
@@ -777,9 +797,8 @@ jobs:
           )
           assert ng2 == 1, "setInfoLR(T.connectFail) di GlobalLogicHandler.cs tidak cocok"
           glh.write_text(glh_raw, encoding="utf-8")
-          print("OK: GlobalLogicHandler.cs dipatch")
 
-          # 11. Session_ME.cs (auto-retry 1x, lastError, null-safe handler, return bool)
+          # 11. Session_ME.cs
           sm = scripts / "Session_ME.cs"
           sm_raw = sm.read_text(encoding="utf-8", errors="replace")
           sm_raw, ns1 = re.subn(
@@ -878,7 +897,6 @@ jobs:
           )
           assert ns3 == 1, "NetworkInit/doConnect di Session_ME.cs tidak cocok"
           sm.write_text(sm_raw, encoding="utf-8")
-          print("OK: Session_ME.cs dipatch (retry 1x + lastError)")
 
           # 12. ipKeyboard.cs
           (scripts / "ipKeyboard.cs").write_text(textwrap.dedent("""
@@ -986,7 +1004,7 @@ jobs:
           assert nc2 == 1, "TField.currentTField di ChatTextField.cs tidak cocok"
           ctf.write_text(ctf_raw, encoding="utf-8")
 
-          # 14. ChatPopup.cs + Base.cs + Avatar.cs + MapScr.cs (chat naik otomatis khusus karakter bertitel)
+          # 14. ChatPopup.cs + Base.cs + Avatar.cs + MapScr.cs (ekor chat pas di belakang titel)
           cp = scripts / "ChatPopup.cs"
           cp_raw = cp.read_text(encoding="utf-8", errors="replace")
           cp_raw, ncp1 = re.subn(
@@ -998,7 +1016,7 @@ jobs:
           assert ncp1 == 1, "countDown di ChatPopup.cs tidak cocok"
           cp_raw, ncp2 = re.subn(
               r'(if\s*\(\s*onMainMenu\.isOngame\s*\)\s*\{\s*yc\s*-=\s*20\s*\*\s*AvMain\.hd;\s*\})',
-              lambda m: m.group(1) + '\n\t\tif (hasTitle && Canvas.currentMyScreen != BoardScr.me)\n\t\t{\n\t\t\tyc -= 40;\n\t\t}',
+              lambda m: m.group(1) + '\n\t\tif (hasTitle && Canvas.currentMyScreen != BoardScr.me)\n\t\t{\n\t\t\tyc -= 26;\n\t\t}',
               cp_raw,
               count=1,
           )
@@ -1048,6 +1066,31 @@ jobs:
               '\t\t}\n'
               '\t\treturn false;\n'
               '\t}\n'
+              '\n\tprivate void repaintTitleOverChat(MyGraphics g)\n'
+              '\t{\n'
+              '\t\tif (LoadMap.effManager == null || LoadMap.playerLists == null) return;\n'
+              '\t\tfor (int i = 0; i < LoadMap.playerLists.size(); i++)\n'
+              '\t\t{\n'
+              '\t\t\tEffectObj eo = LoadMap.playerLists.elementAt(i) as EffectObj;\n'
+              '\t\t\tif (eo == null || eo.style != 0 || eo.idPlayer != IDDB) continue;\n'
+              '\t\t\tbool isTitle = false;\n'
+              '\t\t\tfor (int j = 0; j < LoadMap.effManager.size(); j++)\n'
+              '\t\t\t{\n'
+              '\t\t\t\tEffectManager em = (EffectManager)LoadMap.effManager.elementAt(j);\n'
+              '\t\t\t\tif (em != null && em.style == 0 && em.loop == -1 && em.loopType == 0 && em.idPlayer == IDDB && em.ID == eo.ID)\n'
+              '\t\t\t\t{\n'
+              '\t\t\t\t\tisTitle = true;\n'
+              '\t\t\t\t\tbreak;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t\tif (!isTitle) continue;\n'
+              '\t\t\tEffectData eff = AvatarData.getEffect(eo.ID);\n'
+              '\t\t\tif (eff != null)\n'
+              '\t\t\t{\n'
+              '\t\t\t\teff.paint(g, x + eo.dx, y + eo.dy, eo.index);\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+              '\t}\n'
           )
           bs_raw, nb2 = re.subn(
               r'(public\s+void\s+addChat\()',
@@ -1056,6 +1099,13 @@ jobs:
               count=1,
           )
           assert nb2 == 1, "Base.cs addChat tidak cocok"
+          bs_raw, nb3 = re.subn(
+              r'(chat\.paintAnimal\(g\);)',
+              lambda m: m.group(1) + '\n\t\t\trepaintTitleOverChat(g);',
+              bs_raw,
+              count=1,
+          )
+          assert nb3 == 1, "Base.cs chat.paintAnimal tidak cocok"
           bs.write_text(bs_raw, encoding="utf-8")
 
           av = scripts / "Avatar.cs"
@@ -1083,7 +1133,7 @@ jobs:
               'MessageScr.gI().addText(avatar.name, (text != null) ? text.Replace("\\n\\n...", string.Empty).TrimEnd() : string.Empty);',
           )
           ms.write_text(ms_raw, encoding="utf-8")
-          print("OK: ChatPopup/Base/Avatar/MapScr dipatch (khusus pemain bertitel)")
+          print("OK: ChatPopup/Base/Avatar/MapScr dipatch (yc -= 26 + title di atas ekor)")
 
           # 15. CustomTab.cs
           ct = scripts / "CustomTab.cs"
@@ -1133,7 +1183,7 @@ jobs:
           assert nct4 == 1, "imgCloseTab di CustomTab.cs tidak cocok"
           ct.write_text(ct_raw, encoding="utf-8")
 
-          # 16. Canvas.cs (hardcode IP/port sebelum setHandler + keyboard + scaleFactor)
+          # 16. Canvas.cs
           cv = scripts / "Canvas.cs"
           cv_raw = cv.read_text(encoding="utf-8", errors="replace")
           cv_raw, n_ip = re.subn(
@@ -1188,7 +1238,6 @@ jobs:
           )
           assert n2 == 1, f"ScaleAroundPivot(0f, 0f) tidak cocok (n2={n2})"
           cv.write_text(cv_raw, encoding="utf-8")
-          print("OK: Canvas.cs dipatch")
 
           # 17. Main.cs
           mn = scripts / "Main.cs"
@@ -1220,6 +1269,49 @@ jobs:
           )
           assert nh2 == 1, "paintPopupBack di HDPaint.cs tidak cocok"
           hd.write_text(hd_raw, encoding="utf-8")
+
+          # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
+          tr_path = pathlib.Path("vi_to_id.json")
+          assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
+          tr_map = json.loads(tr_path.read_text(encoding="utf-8"))
+          skip_files = {"FontB.cs", "TField.cs"}
+          token_re = re.compile(r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"', re.S)
+          vi_re = re.compile(
+              r'[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợ'
+              r'ùúủũụưừứửữựỳýỷỹỵđ'
+              r'ÀÁẢÃẠĂẰẮẲẴẶÂẦẤẨẪẬÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢ'
+              r'ÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ]'
+          )
+          total_replaced = 0
+          leftovers = []
+          for p in sorted(scripts.glob("*.cs")):
+              if p.name in skip_files:
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="replace")
+              file_changed = [0]
+              def _rep(m):
+                  tok = m.group(0)
+                  if not (tok.startswith('"') or tok.startswith('@"')):
+                      return tok
+                  is_verbatim = tok.startswith('@"')
+                  inner = tok[2:-1].replace('""', '"') if is_verbatim else tok[1:-1]
+                  if inner in tr_map:
+                      file_changed[0] += 1
+                      val = tr_map[inner]
+                      if is_verbatim:
+                          return '@"' + val.replace('"', '""') + '"'
+                      return '"' + val + '"'
+                  if vi_re.search(inner):
+                      leftovers.append(f"{p.name}: {inner}")
+                  return tok
+              new_txt = token_re.sub(_rep, txt)
+              if file_changed[0] > 0:
+                  p.write_text(new_txt, encoding="utf-8")
+                  total_replaced += file_changed[0]
+          print(f"OK: Terjemahan selesai! Total string literal diganti: {total_replaced}")
+          print(f"Sisa string Vietnam di luar FontB/TField: {len(leftovers)}")
+          for item in leftovers[:30]:
+              print("  LEFTOVER:", item)
           print("OK: Semua patch selesai!")
           PY
 
