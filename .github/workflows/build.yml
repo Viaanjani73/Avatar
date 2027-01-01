@@ -2253,7 +2253,7 @@ jobs:
               "                AvCamera cam = AvCamera.gI();",
               "                cam.vX = 0f;",
               "                cam.vY = 0f;",
-              "                cam.isFollow = false;",
+              "                AvCamera.isFollow = false;",
               "                if (mag > 0.16f)",
               "                {",
               "                    aimAngle = Mathf.Atan2(-dy, dx);",
