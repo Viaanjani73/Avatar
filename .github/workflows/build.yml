@@ -3136,10 +3136,38 @@ jobs:
           av_p = scripts / "Avatar.cs"
           if av_p.exists():
               av_r = av_p.read_text(encoding="utf-8", errors="replace")
-              av_r = av_r.replace('+ "xu",', '+ ClientLang.Pick(" koin", " Coin"),')
-              av_r = av_r.replace('+ "luong",', '+ ClientLang.Pick(" emas", " Gems"),')
+              av_r = av_r.replace('xu - money[0] + "xu"', 'xu - money[0] + ClientLang.Pick(" koin", " coins")')
+              av_r = av_r.replace('luongK - luongKhoa + "luong"', 'luongK - luongKhoa + ClientLang.Pick(" emas terkunci", " gold locked")')
+              av_r = av_r.replace('luong - money[2] + "luong"', 'luong - money[2] + ClientLang.Pick(" emas", " gold")')
               av_p.write_text(av_r, encoding="utf-8")
-              print("OK: Avatar.cs floating text bilingual koin/emas <-> Coin/Gems")
+              print("OK: Avatar.cs floating text 4 mata uang (coins/gold/gold locked)")
+
+          # T.cs: xeng / xèng -> koin game
+          if t_p.exists():
+              t_x = t_p.read_text(encoding="utf-8", errors="replace")
+              t_x = t_x.replace('return "xeng";', 'return "koin game";').replace('return "xèng";', 'return "koin game";')
+              t_p.write_text(t_x, encoding="utf-8")
+              print("OK: T.cs xeng -> koin game")
+
+          # TE.cs: Coin -> Coins, xeng/xèng -> coins game (T.gold sudah "Gold")
+          te_p = scripts / "TE.cs"
+          if te_p.exists():
+              te_r = te_p.read_text(encoding="utf-8", errors="replace")
+              te_r = te_r.replace('T.xu = "Coin";', 'T.xu = "Coins";', 1)
+              te_r = te_r.replace('return "xeng";', 'return "coins game";').replace('return "xèng";', 'return "coins game";')
+              te_p.write_text(te_r, encoding="utf-8")
+              print("OK: TE.cs Coins & coins game")
+
+          # MapScr.cs: hapus echo lokal agar badword tersensor *** dari server ikut tampil ke pengirim
+          ms_p = scripts / "MapScr.cs"
+          if ms_p.exists():
+              ms_r = ms_p.read_text(encoding="utf-8", errors="replace")
+              ms_new, n_echo = re.subn(r'[ \t]*onChatFrom\(GameMidlet\.avatar\.IDDB,\s*text\);\s*\r?\n', '', ms_r, count=1)
+              if n_echo:
+                  ms_p.write_text(ms_new, encoding="utf-8")
+                  print("OK: MapScr.cs local echo dihapus (chat pakai hasil sensor server)")
+              else:
+                  print("WARN: MapScr.cs onChatFrom lokal tidak ditemukan")
 
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
