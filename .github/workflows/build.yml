@@ -2887,6 +2887,58 @@ jobs:
 
           print("OK: VirtualAnalog.cs, CocoGuard.cs, dan hook Canvas.cs terpasang!")
 
+          # 18m. Hapus Cache selalu tampil (ID/EN) + rapikan label + kirim bahasa otomatis saat login
+          lg_c = scripts / "LoginScr.cs"
+          lg_c_raw = lg_c.read_text(encoding="utf-8", errors="replace")
+          lg_c_new, n_del = re.subn(
+              r'if\s*\(\s*OptionScr\.gI\(\)\.mapFocus\[4\]\s*==\s*0\s*\)\s*\{\s*(myVector\.addElement\(new Command\(T\.delRMS,\s*9,\s*this\)\);\s*)\}',
+              lambda m: m.group(1).strip(),
+              lg_c_raw,
+              count=1,
+          )
+          assert n_del == 1, f"Guard T.delRMS di LoginScr.cs tidak cocok (n={n_del})"
+          lg_c.write_text(lg_c_new, encoding="utf-8")
+          print("OK: LoginScr.cs tombol Hapus Cache selalu tampil (ID & EN)")
+
+          t_c = scripts / "T.cs"
+          t_c_raw = t_c.read_text(encoding="utf-8", errors="replace")
+          t_c_new, n_t1 = re.subn(r'\bdelRMS\s*=\s*"[^"]*";', lambda m: 'delRMS = "Hapus Cache";', t_c_raw, count=1)
+          t_c_new, n_t2 = re.subn(r'\balreadyDelRMS\s*=\s*"[^"]*";', lambda m: 'alreadyDelRMS = "Berhasil ";', t_c_new, count=1)
+          assert n_t1 == 1 and n_t2 == 1, f"delRMS/alreadyDelRMS di T.cs tidak cocok ({n_t1}, {n_t2})"
+          t_c.write_text(t_c_new, encoding="utf-8")
+          print("OK: T.cs label Hapus Cache (ID)")
+
+          te_c = scripts / "TE.cs"
+          te_c_raw = te_c.read_text(encoding="utf-8", errors="replace")
+          te_c_new, n_te1 = re.subn(r'\bT\.delRMS\s*=\s*"[^"]*";', lambda m: 'T.delRMS = "Clear Cache";', te_c_raw, count=1)
+          te_c_new, n_te2 = re.subn(r'\bT\.alreadyDelRMS\s*=\s*"[^"]*";', lambda m: 'T.alreadyDelRMS = "Done: ";', te_c_new, count=1)
+          assert n_te1 == 1 and n_te2 == 1, f"delRMS/alreadyDelRMS di TE.cs tidak cocok ({n_te1}, {n_te2})"
+          te_c.write_text(te_c_new, encoding="utf-8")
+          print("OK: TE.cs label Clear Cache (EN)")
+
+          gs_c = scripts / "GlobalService.cs"
+          gs_c_raw = gs_c.read_text(encoding="utf-8", errors="replace")
+          if "__clientLang" not in gs_c_raw:
+              gs_pat = (
+                  r'(public\s+void\s+login\s*\(\s*string\s+username\s*,\s*string\s+pass\s*,\s*string\s+version\s*\)'
+                  r'[\s\S]{0,600}?message\.writer\(\)\.writeUTF\(version\);\s*)'
+                  r'(send\(message\);)'
+              )
+              gs_c_new, n_gs = re.subn(
+                  gs_pat,
+                  lambda m: (
+                      m.group(1)
+                      + 'string __clientLang = (OptionScr.gI() != null && OptionScr.gI().mapFocus != null && OptionScr.gI().mapFocus.Length > 4 && OptionScr.gI().mapFocus[4] == 1) ? "en" : "id";\n\t\t\t'
+                      + 'message.writer().writeUTF(__clientLang);\n\t\t\t'
+                      + m.group(2)
+                  ),
+                  gs_c_raw,
+                  count=1,
+              )
+              assert n_gs == 1, f"GlobalService.login() writeUTF(version) tidak cocok (n={n_gs})"
+              gs_c.write_text(gs_c_new, encoding="utf-8")
+          print("OK: GlobalService.cs kirim bahasa otomatis (__clientLang) saat login")
+
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
           assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
