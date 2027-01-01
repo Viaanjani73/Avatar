@@ -3169,6 +3169,20 @@ jobs:
               else:
                   print("WARN: MapScr.cs onChatFrom lokal tidak ditemukan")
 
+          # 18p. Hapus filter self-chat di GlobalMessageHandler.readChat agar echo server (termasuk sensor ***) tampil
+          gh_p = scripts / "GlobalMessageHandler.cs"
+          if gh_p.exists():
+              gh_r = gh_p.read_text(encoding="utf-8", errors="replace")
+              gh_new, n_gh = re.subn(
+                  r'([ \t]*)if\s*\(\s*num\s*!=\s*GameMidlet\.avatar\.IDDB\s*\)\s*\{\s*\r?\n[ \t]*(MapScr\.gI\(\)\.onChatFrom\(num,\s*text\);\s*\r?\n)[ \t]*\}',
+                  r'\1\2',
+                  gh_r,
+                  count=1,
+              )
+              assert n_gh == 1, f"GlobalMessageHandler.cs self-chat filter tidak cocok (n={n_gh})"
+              gh_p.write_text(gh_new, encoding="utf-8")
+              print("OK: GlobalMessageHandler.cs readChat tampilkan chat sendiri (sensor server)")
+
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
           assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
