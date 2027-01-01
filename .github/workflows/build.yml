@@ -3072,6 +3072,75 @@ jobs:
                   fp.write_text(ft, encoding="utf-8")
           print(f"OK: ClientLang.Pick terpasang pada {bi_cnt} kemunculan string UI")
 
+          # 18o. xu->koin, luong->emas, xong->selesai + XOR obfuscate IP/Port server
+          # Buat NetLock.cs (decode IP & port saat runtime dari byte XOR)
+          ip_str = "195.63.225.58"
+          ip_key = 0x5A
+          ip_bytes = ", ".join(str(b ^ ip_key) for b in ip_str.encode("ascii"))
+          port_val = 25361
+          port_key = 0x3C9A
+          port_enc = port_val ^ port_key
+          nl_p = scripts / "NetLock.cs"
+          nl_p.write_text(
+              "public static class NetLock\n"
+              "{\n"
+              f"\tprivate static readonly byte[] _h = new byte[] {{ {ip_bytes} }};\n"
+              f"\tprivate const byte _hk = {ip_key};\n"
+              f"\tprivate const int _p = {port_enc};\n"
+              f"\tprivate const int _pk = {port_key};\n"
+              "\tpublic static string Host()\n"
+              "\t{\n"
+              "\t\tchar[] c = new char[_h.Length];\n"
+              "\t\tfor (int i = 0; i < _h.Length; i++) c[i] = (char)(_h[i] ^ _hk);\n"
+              "\t\treturn new string(c);\n"
+              "\t}\n"
+              "\tpublic static int Port() { return _p ^ _pk; }\n"
+              "}\n",
+              encoding="utf-8",
+          )
+          print("OK: NetLock.cs dibuat (IP/Port XOR-encoded)")
+
+          # Ganti plaintext IP/Port di GameMidlet.cs & AvatarData.cs
+          gm_p = scripts / "GameMidlet.cs"
+          if gm_p.exists():
+              gm_t = gm_p.read_text(encoding="utf-8", errors="replace")
+              gm_t = gm_t.replace('"195.63.225.58"', 'NetLock.Host()')
+              gm_t = gm_t.replace('"112.78.1.25"', 'NetLock.Host()')
+              gm_t = re.sub(r'PORTEng\s*=\s*\d+;', 'PORTEng = NetLock.Port();', gm_t)
+              gm_t = re.sub(r'PORT\[0\]\[0\]\s*=\s*new\s+int\[\d+\]\s*\{[^}]*\};', 'PORT[0][0] = new int[1] { NetLock.Port() };', gm_t)
+              gm_t = re.sub(r'PORT\[1\]\[0\]\s*=\s*new\s+int\[\d+\]\s*\{[^}]*\};', 'PORT[1][0] = new int[1] { NetLock.Port() };', gm_t)
+              gm_p.write_text(gm_t, encoding="utf-8")
+              print("OK: GameMidlet.cs IP/Port diganti NetLock")
+
+          ad_p = scripts / "AvatarData.cs"
+          if ad_p.exists():
+              ad_t = ad_p.read_text(encoding="utf-8", errors="replace")
+              ad_t = ad_t.replace('"195.63.225.58"', 'NetLock.Host()')
+              ad_t = re.sub(r'\bnum2\s*=\s*25361\s*;', 'num2 = NetLock.Port();', ad_t)
+              ad_p.write_text(ad_t, encoding="utf-8")
+              print("OK: AvatarData.cs IP/Port diganti NetLock")
+
+          # Ganti xu -> koin, lượng -> emas, Xong -> Selesai di T.cs
+          t_p = scripts / "T.cs"
+          if t_p.exists():
+              t_r = t_p.read_text(encoding="utf-8", errors="replace")
+              t_r = t_r.replace('xu = "xu";', 'xu = "koin";', 1)
+              t_r = t_r.replace('gold = "lượng";', 'gold = "emas";', 1)
+              t_r = t_r.replace('complete = "Xong";', 'complete = "Selesai";', 1)
+              t_r = t_r.replace('success = "Xong";', 'success = "Selesai";', 1)
+              t_r = t_r.replace('finish = "Xong";', 'finish = "Selesai";', 1)
+              t_p.write_text(t_r, encoding="utf-8")
+              print("OK: T.cs xu->koin, gold->emas, Xong->Selesai")
+
+          # Avatar.cs floating text (xu / luong) -> bilingual koin/emas vs Coin/Gems
+          av_p = scripts / "Avatar.cs"
+          if av_p.exists():
+              av_r = av_p.read_text(encoding="utf-8", errors="replace")
+              av_r = av_r.replace('+ "xu",', '+ ClientLang.Pick(" koin", " Coin"),')
+              av_r = av_r.replace('+ "luong",', '+ ClientLang.Pick(" emas", " Gems"),')
+              av_p.write_text(av_r, encoding="utf-8")
+              print("OK: Avatar.cs floating text bilingual koin/emas <-> Coin/Gems")
+
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
           assert tr_path.exists(), "vi_to_id.json tidak ditemukan di repo!"
