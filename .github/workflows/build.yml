@@ -1949,7 +1949,7 @@ jobs:
               "    private static float pressX;",
               "    private static float pressY;",
               "    private static int armedTicks;",
-              "    private const float SPEED_SCALE = 0.5f;",
+              "    private const float SPEED_SCALE = 0.4f;",
               "    private static float accX;",
               "    private static float accY;",
               "    private static float knobX;",
@@ -2938,6 +2938,139 @@ jobs:
               assert n_gs == 1, f"GlobalService.login() writeUTF(version) tidak cocok (n={n_gs})"
               gs_c.write_text(gs_c_new, encoding="utf-8")
           print("OK: GlobalService.cs kirim bahasa otomatis (__clientLang) saat login")
+
+          # 18n. Tukar VIP Zone <-> Green Park (TE.cs), rapikan initString(1), + ClientLang bilingual UI
+          cl_p = scripts / "ClientLang.cs"
+          cl_p.write_text(
+              "public static class ClientLang\n"
+              "{\n"
+              "\tpublic static bool IsEn()\n"
+              "\t{\n"
+              "\t\tOptionScr opt = OptionScr.gI();\n"
+              "\t\treturn opt != null && opt.mapFocus != null && opt.mapFocus.Length > 4 && opt.mapFocus[4] == 1;\n"
+              "\t}\n"
+              "\tpublic static string Pick(string idText, string enText)\n"
+              "\t{\n"
+              "\t\treturn IsEn() ? enText : idText;\n"
+              "\t}\n"
+              "}\n",
+              encoding="utf-8",
+          )
+          print("OK: ClientLang.cs dibuat")
+
+          te_n = scripts / "TE.cs"
+          te_nr = te_n.read_text(encoding="utf-8", errors="replace")
+          old_reg = '"Center Zone", "Green Park", "VIP Zone", "Suburb"'
+          new_reg = '"Center Zone", "VIP Zone", "Green Park", "Suburb"'
+          if old_reg in te_nr:
+              te_nr = te_nr.replace(old_reg, new_reg, 1)
+              te_n.write_text(te_nr, encoding="utf-8")
+              print("OK: TE.cs nameRegion ditukar -> VIP Zone (idx 4), Green Park (idx 5)")
+          elif new_reg in te_nr:
+              print("SKIP: TE.cs nameRegion sudah benar")
+          else:
+              raise AssertionError("Pola Green Park / VIP Zone di TE.cs tidak ditemukan")
+
+          for mp_name in ("HDPaint.cs", "MediumPaint.cs"):
+              mp_p = scripts / mp_name
+              if not mp_p.exists():
+                  continue
+              mp_r = mp_p.read_text(encoding="utf-8", errors="replace")
+              marker = 'farmFriend = "Farm Friend";'
+              if marker in mp_r:
+                  head, tail = mp_r.split(marker, 1)
+                  en_fixes = [
+                      ('caro = " Area anabas";', 'caro = "Perch Fishing";'),
+                      ('caloc = "Area Snakehead  fish";', 'caloc = "Snakehead Fishing";'),
+                      ('camap = " Area shark";', 'camap = "Shark Fishing";'),
+                      ('cauca = " Area fishing";', 'cauca = "Fishing Area";'),
+                      ('slum = "Area suburban";', 'slum = "Suburb";'),
+                      ('entertaiment = "Entertaiment";', 'entertaiment = "Entertainment";'),
+                      ('salon = "Thẩm mỹ viện";', 'salon = "Salon";'),
+                      ('quayVe = "ticket agent";', 'quayVe = "Ticket Agent";'),
+                      ('race = "Đua thú";', 'race = "Pet Race";'),
+                  ]
+                  for a, b in en_fixes:
+                      tail = tail.replace(a, b, 1)
+                  mp_r = head + marker + tail
+                  mp_p.write_text(mp_r, encoding="utf-8")
+                  print(f"OK: {mp_name} initString(1) dirapikan")
+
+          bi_replacements = {
+              "BoardListOnScr.cs": [
+                  ('"Đến bàn"', 'ClientLang.Pick("Ke Meja", "Go to Table")'),
+                  ('"Hiện tại bạn không đủ Xèng để tham gia màn chơi, bạn có muốn nạp thêm Xèng không?"', 'ClientLang.Pick("Koin kamu tidak cukup untuk masuk permainan ini, ingin isi ulang?", "You do not have enough chips to join this game. Do you want to top up?")'),
+              ],
+              "Canvas.cs": [
+                  ('"Chơi quá 180 phút một ngày sẽ ảnh hưởng xấu đến sức khỏe."', 'ClientLang.Pick("Bermain lebih dari 180 menit sehari dapat berdampak buruk bagi kesehatan.", "Playing more than 180 minutes a day may negatively affect your health.")'),
+              ],
+              "FarmScr.cs": [
+                  ('"Sản lượng: "', 'ClientLang.Pick("Hasil: ", "Yield: ")'),
+                  ('"(Tài khoản chính)"', 'ClientLang.Pick("(Akun utama)", "(Main account)")'),
+                  ('"Kho của bạn đã hết thức ăn, xin vào cửa hàng để mua."', 'ClientLang.Pick("Pakan di gudang sudah habis, silakan beli di toko.", "Your warehouse is out of food, please buy some from the shop.")'),
+              ],
+              "GlobalLogicHandler.cs": [
+                  ('" Soạn tin nhắn: "', 'ClientLang.Pick(" Ketik SMS: ", " Send SMS: ")'),
+                  ('" gửi đến "', 'ClientLang.Pick(" kirim ke ", " to ")'),
+                  ('" để đăng ký!"', 'ClientLang.Pick(" untuk mendaftar!", " to register!")'),
+              ],
+              "LoginScr.cs": [
+                  ('tfEmail.sDefaust = "Tùy chọn";', 'tfEmail.sDefaust = ClientLang.Pick("Opsional", "Optional");'),
+              ],
+              "MainMenu.cs": [
+                  ('"Bạn có muốn bất đầu lể cưới không ?"', 'ClientLang.Pick("Apakah kamu ingin memulai pernikahan?", "Do you want to start the wedding?")'),
+              ],
+              "ParkMsgHandler.cs": [
+                  ('"Bạn bị chủ nhà đuổi."', 'ClientLang.Pick("Kamu diusir oleh pemilik rumah.", "You were kicked out by the homeowner.")'),
+              ],
+              "PBoardScr.cs": [
+                  ('"Cháy"', 'ClientLang.Pick("Kalah", "Busted")'),
+                  ('"Thắng"', 'ClientLang.Pick("Menang", "Win")'),
+                  ('"Ù"', 'ClientLang.Pick("Menang!", "Bingo!")'),
+              ],
+              "RaceMsgHandler.cs": [
+                  ('"Thú đua chiến thắng"', 'ClientLang.Pick("Hewan Juara", "Winning Pet")'),
+                  ('"Tiền cược: "', 'ClientLang.Pick("Taruhan: ", "Bet: ")'),
+                  ('"Tiền ăn: "', 'ClientLang.Pick("Hadiah: ", "Winnings: ")'),
+                  ('"Tiền thuế: "', 'ClientLang.Pick("Pajak: ", "Tax: ")'),
+              ],
+              "RaceScr.cs": [
+                  ('"Lịch sử"', 'ClientLang.Pick("Riwayat", "History")'),
+                  ('"Bạn có muốn thoát không ?"', 'ClientLang.Pick("Apakah kamu yakin ingin keluar?", "Are you sure you want to exit?")'),
+              ],
+              "RegisterInfoScr.cs": [
+                  ('"Họ và tên"', 'ClientLang.Pick("Nama lengkap", "Full name")'),
+                  ('"Nguyển Văn A"', 'ClientLang.Pick("Budi Santoso", "John Doe")'),
+                  ('"Năm"', 'ClientLang.Pick("Tahun", "Year")'),
+                  ('"Tháng"', 'ClientLang.Pick("Bulan", "Month")'),
+              ],
+              "Welcome.cs": [
+                  ('center = new Command("Tiếp", new IActionClick());', 'center = new Command(ClientLang.Pick("Lanjut", "Next"), new IActionClick());'),
+                  ('"Chào mừng bạn vào hội đánh cờ."', 'ClientLang.Pick("Selamat datang di Klub Catur.", "Welcome to the Chess Club.")'),
+              ],
+          }
+          bi_cnt = 0
+          for fn, pairs in bi_replacements.items():
+              fp = scripts / fn
+              if not fp.exists():
+                  continue
+              ft = fp.read_text(encoding="utf-8", errors="replace")
+              changed = False
+              for old_s, new_s in pairs:
+                  if old_s in ft:
+                      # Hindari penggantian di baris const / case
+                      new_lines = []
+                      for ln in ft.splitlines(True):
+                          st = ln.strip()
+                          if old_s in ln and not st.startswith(("const ", "case ", "//")):
+                              ln = ln.replace(old_s, new_s)
+                              bi_cnt += 1
+                              changed = True
+                          new_lines.append(ln)
+                      ft = "".join(new_lines)
+              if changed:
+                  fp.write_text(ft, encoding="utf-8")
+          print(f"OK: ClientLang.Pick terpasang pada {bi_cnt} kemunculan string UI")
 
           # 19. Translate seluruh string Vietnam -> Indonesia (kecuali FontB.cs & TField.cs)
           tr_path = pathlib.Path("vi_to_id.json")
